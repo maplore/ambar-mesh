@@ -2,7 +2,7 @@
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "com.ambarmesh/upper-air",
   "title": "Ambar Mesh: Live Global Upper-Air & Wind Verification",
-  "description": "Live global solar pico balloons, operational weather radiosondes, volunteer wideband HF SDR listeners, 250 hPa ECMWF jet stream, and embedded SQLite ECMWF IFS vs. NOAA GFS wind verification history (10 to 35 km).",
+  "description": "Live 10-35 km solar pico balloons, radiosondes, HF SDRs, 250 hPa jet stream & ECMWF/GFS errors.",
   "websiteUrl": "https://ambarmesh.com/mcp/",
   "version": "0.1.0",
   "remotes": [
