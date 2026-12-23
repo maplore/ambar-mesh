@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="en">
+  <head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ambar — Live Global Upper-Air Observatory (10 to 35 km)</title>
+  <meta name="description" content="Track live solar pico balloons, weather radiosondes, and global HF SDR receivers on an interactive 3D globe, verified every five minutes against ECMWF IFS and NOAA GFS upper-air wind forecasts." />
+  <meta name="keywords" content="pico balloon tracker, WSPR live map, radiosonde tracker, upper air wind verification, ECMWF vs GFS, stratospheric balloons, SondeHub, HF skywave, citizen atmospheric science" />
+  <meta name="author" content="Ambar Mesh / Maplore" />
+  <meta name="theme-color" content="#05080F" />
+  <meta name="application-name" content="Ambar" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-video-preview:-1" id="metaRobots" />
+  <link rel="canonical" href="https://ambarmesh.com/" />
+  <link rel="alternate" type="text/plain" href="/llms.txt" title="Ambar Mesh for language models" />
+  <link rel="alternate" type="text/plain" href="/llms-full.txt" title="Ambar Mesh full machine reference" />
+
+  <!-- Search engine ownership verification -->
+  <meta name="google-site-verification" content="0svbjWIVjiF3bpCXhyZBgIJCAj4COMoB1BIAzkJXaC4" />
+  <meta name="msvalidate.01" content="CED3538462EF40A9B9A460D411372307" />
+
+  <!-- Open Graph (Image + Looping Video) -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Ambar" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:url" content="https://ambarmesh.com/" />
+  <meta property="og:title" content="Ambar — Earth's 10 to 35 km Sky, Live" />
+  <meta property="og:description" content="Live 3D globe tracking solar pico balloons, weather radiosondes, and ~1,900 volunteer HF receivers checked every 5 minutes against ECMWF and GFS winds." />
+  <meta property="og:image" content="https://ambarmesh.com/og/ambar-og.png" />
+  <meta property="og:image:secure_url" content="https://ambarmesh.com/og/ambar-og.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Ambar 3D globe suspended in a Milky Way galaxy displaying live 250 hPa jet streams, glowing solar pico balloons, ascending radiosonde spires, and HF ground stations." />
+  <meta property="og:video" content="https://ambarmesh.com/og/ambar-og.mp4" />
+  <meta property="og:video:secure_url" content="https://ambarmesh.com/og/ambar-og.mp4" />
+  <meta property="og:video:type" content="video/mp4" />
+  <meta property="og:video:width" content="1200" />
+  <meta property="og:video:height" content="630" />
+
+  <!-- Twitter / X Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:url" content="https://ambarmesh.com/" />
+  <meta name="twitter:title" content="Ambar — Earth's 10 to 35 km Sky, Live" />
+  <meta name="twitter:description" content="Live solar pico balloons, weather radiosondes, and global HF receivers verified every 5 minutes against ECMWF & GFS." />
+  <meta name="twitter:image" content="https://ambarmesh.com/og/ambar-og.png" />
+  <meta name="twitter:image:alt" content="Ambar live 3D upper-air globe showing solar balloons, weather soundings, and 250 hPa jet streams." />
+
+  <!-- Structured Data (SEO & AI Search / GEO) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://ambarmesh.com/#org",
+        "name": "Ambar Mesh",
+        "url": "https://ambarmesh.com/",
+        "parentOrganization": { "@type": "Organization", "name": "Maplore", "url": "https://maplore.in/" },
+        "logo": "https://ambarmesh.com/og/ambar-og.png"
+      },
+      {
+        "@type": "WebApplication",
+        "@id": "https://ambarmesh.com/#app",
+        "name": "Ambar — Global Upper-Air Observatory",
+        "url": "https://ambarmesh.com/",
+        "applicationCategory": "ScientificApplication",
+        "operatingSystem": "Web",
+        "isAccessibleForFree": true,
+        "publisher": { "@id": "https://ambarmesh.com/#org" },
+        "description": "Interactive 3D observatory fusing live WSPR solar pico balloons, SondeHub weather radiosondes, global HF SDR stations, and operational ECMWF IFS and NOAA GFS upper-air wind forecasts every five minutes.",
+        "screenshot": "https://ambarmesh.com/og/ambar-og.png"
+      },
+      {
+        "@type": "Dataset",
+        "@id": "https://ambarmesh.com/#dataset",
+        "name": "Ambar Verified Upper-Air Wind & Forecast Error Time-Series",
+        "description": "Append-only five-minute archive pairing real solar pico balloon and 8 to 15.5 km radiosonde wind measurements with simultaneous ECMWF IFS 0.25 degree and NOAA GFS Seamless forecasts.",
+        "url": "https://ambarmesh.com/#altitude",
+        "license": "https://creativecommons.org/licenses/by/4.0/",
+        "isAccessibleForFree": true,
+        "creator": { "@id": "https://ambarmesh.com/#org" },
+        "spatialCoverage": { "@type": "Place", "name": "Global upper troposphere and lower stratosphere (0 to 35 km)" },
+        "temporalCoverage": "2026-12-21/..",
+        "distribution": [
+          { "@type": "DataDownload", "encodingFormat": "application/json", "contentUrl": "https://ambarmesh.com/data/fleet.json", "name": "Live fleet and radiosondes snapshot" },
+          { "@type": "DataDownload", "encodingFormat": "application/json", "contentUrl": "https://ambarmesh.com/data/timeseries.json", "name": "Hourly verified ECMWF vs GFS forecast error time-series" },
+          { "@type": "DataDownload", "encodingFormat": "application/json", "contentUrl": "https://ambarmesh.com/data/rx_stations.json", "name": "Global HF SDR listening mesh" }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://ambarmesh.com/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What is a solar pico balloon?",
+            "acceptedAnswer": { "@type": "Answer", "text": "A solar pico balloon is a foil superpressure envelope about one metre wide filled with 5 to 8 grams of excess lift so it floats level at 10 to 15 km inside planetary jet streams for months. Carrying a battery-free solar tracker under 20 grams, it powers off at sunset, wakes at sunrise, and transmits 10 to 25 mW WSPR or APRS packets." }
+          },
+          {
+            "@type": "Question",
+            "name": "How can a 20 milliwatt balloon signal be heard across oceans?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Pico balloons use WSPR (Weak Signal Propagation Reporter) on amateur HF bands such as 20 metres (14 MHz) and 10 metres (28 MHz). Those radio waves bounce between Earth and the ionosphere, allowing volunteer SDR stations to decode them up to 19,000 km away." }
+          },
+          {
+            "@type": "Question",
+            "name": "How does Ambar check weather model wind error?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Every five minutes a compiled Rust ingestor converts each airborne fix to barometric pressure under the International Standard Atmosphere, interpolates 300 to 100 hPa wind vectors from ECMWF IFS 0.25 degree and NOAA GFS, computes 2D vector error in knots, and logs verified fixes into a persistent SQLite WAL and daily NDJSON time-series archive." }
+          },
+          {
+            "@type": "Question",
+            "name": "Can ordinary citizens listen to weather balloons without a radio licence?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Yes. Receiving 403 MHz weather radiosondes or HF WSPR signals requires no licence in most countries. A $35 RTL-SDR USB dongle and Raspberry Pi running open-source radiosonde_auto_rx can decode local weather soundings up to 350 km away." }
+          }
+        ]
+      },
+      {
+        "@type": "HowTo",
+        "@id": "https://ambarmesh.com/#diy",
+        "name": "How to start listening to weather balloons or launch a solar pico balloon",
+        "description": "Five-step citizen guide from zero-licence 403 MHz reception to launching a sub-20 gram solar superpressure balloon.",
+        "step": [
+          { "@type": "HowToStep", "position": 1, "name": "Start by receiving", "text": "Connect an RTL-SDR dongle and 403 MHz ground-plane antenna to a Raspberry Pi running radiosonde_auto_rx to decode local weather balloons." },
+          { "@type": "HowToStep", "position": 2, "name": "Obtain an amateur radio licence and check airspace rules", "text": "Transmitting on HF WSPR or 2m APRS requires a valid amateur radio callsign and compliance with national free-balloon rules such as FAA Part 101." },
+          { "@type": "HowToStep", "position": 3, "name": "Wire and bench-test the solar payload", "text": "Attach a 32 to 36 AWG wire dipole and miniature solar cells to a U4B, Traquito Jetpack, or ZachTek tracker and verify GPS lock and WSPR decoding outdoors." },
+          { "@type": "HowToStep", "position": 4, "name": "Pre-stretch and weigh exact free lift", "text": "Pre-stretch an SBS-13 or heavy foil envelope with air, then fill with hydrogen or helium to 5 to 8 grams of free lift measured on a 0.01 g scale." },
+          { "@type": "HowToStep", "position": 5, "name": "Forecast the trajectory and launch at calm sunrise", "text": "Check upper-air trajectories on predict.sondehub.org, release into calm dawn air away from obstacles, and track live on SondeHub Amateur, WSPR Live, and Ambar." }
+        ]
+      }
+    ]
+  }
+  </script>
+  <link rel="icon" type="image/svg+xml" href="./img/ambar-icon.svg" />
+  <link rel="icon" href="./favicon.ico" sizes="32x32" />
+  </head>
+  <body>
+    <div id="app"></div>
+    <noscript>
+      <main style="max-width:860px;margin:40px auto;padding:20px;font-family:monospace;color:#ecebe6;background:#07070a;line-height:1.6">
+        <h1>Ambar Mesh — Live Global Upper-Air Observatory (10 to 35 km)</h1>
+        <p>Live 3D globe and upper-air instrumentation tracking active solar pico balloons (WSPR Live and SondeHub Amateur), 24-hour operational weather radiosondes (Vaisala RS41, Meteomodem M20, iMet-4, Meisei, Changwang), and ~1,900 volunteer wideband HF SDR listeners, verified every five minutes against ECMWF IFS 0.25° and NOAA GFS upper-air wind forecasts.</p>
+        <ul>
+          <li><a href="/guide/" style="color:#3ee0a8">Citizen Upper-Air Field Guide &amp; DIY Pico Balloon Handbook</a></li>
+          <li><a href="/mcp/" style="color:#3ee0a8">Ambar Mesh MCP Server (Keyless Read-Only Streamable HTTP at https://ambarmesh.com/mcp)</a></li>
+          <li><a href="/llms.txt" style="color:#3ee0a8">Machine Summary (llms.txt)</a> · <a href="/llms-full.txt" style="color:#3ee0a8">Full Reference (llms-full.txt)</a></li>
+          <li><a href="/data/fleet.json" style="color:#3ee0a8">Live Fleet JSON</a> · <a href="/data/timeseries.json" style="color:#3ee0a8">7-Day Wind Verification Archive JSON</a></li>
+          <li><a href="/privacy/" style="color:#3ee0a8">Privacy Policy</a> · <a href="/terms/" style="color:#3ee0a8">Terms of Service</a></li>
+        </ul>
+      </main>
+    </noscript>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

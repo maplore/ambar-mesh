@@ -1,0 +1,145 @@
+:root {
+  --bg: #07070a;
+  --surface: #0d0d13;
+  --surface-2: #13131b;
+  --line: #3c3c44;
+  --line-dim: #23232c;
+  --ink: #ecebe6;
+  --ink-dim: #c6c6ca;
+  --muted: #8a8a92;
+  --blue: #7aa8ff;
+  --green: #3ee0a8;
+  --red: #ff5c5c;
+  --pink: #f08ccc;
+  --font: "Departure Mono", ui-monospace, monospace;
+}
+
+*, *::before, *::after {
+  box-sizing: border-box;
+  border-radius: 0 !important;
+}
+
+html, body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 11px;
+  line-height: 16px;
+  letter-spacing: 0.05em;
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: none;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: geometricPrecision;
+  overflow: hidden;
+}
+
+#app {
+  width: 100%;
+  height: 100dvh;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  overflow: hidden;
+}
+
+button, input, select {
+  font-family: var(--font);
+  font-size: 11px;
+  line-height: 14px;
+  letter-spacing: 0.05em;
+  color: inherit;
+  border-radius: 0;
+}
+
+a {
+  color: var(--green);
+  text-decoration: none;
+}
+a:hover { text-decoration: underline; }
+
+::-webkit-scrollbar { width: 6px; height: 6px; }
+::-webkit-scrollbar-track { background: var(--bg); border-left: 1px solid var(--line-dim); }
+::-webkit-scrollbar-thumb { background: var(--line); }
+::-webkit-scrollbar-thumb:hover { background: var(--blue); }
+
+/* MapLibre obsidian overrides */
+.maplibregl-ctrl-group {
+  background: rgba(7, 7, 10, 0.92) !important;
+  border: 1px solid var(--line) !important;
+  box-shadow: none !important;
+}
+.maplibregl-ctrl-group button {
+  background: transparent !important;
+  color: var(--ink) !important;
+  border-bottom: 1px solid var(--line-dim) !important;
+  width: 26px !important;
+  height: 26px !important;
+}
+.maplibregl-ctrl-group button:hover { background: var(--surface-2) !important; }
+
+/* Stretch TOTEMui Panels cleanly across grid tracks */
+[data-totem="Panel"].tt-panel-full {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+}
+[data-totem="Panel"].tt-panel-full > [data-part="core"],
+[data-totem="Panel"].tt-panel-full .panel,
+[data-totem="Panel"].tt-panel-full [data-part="content"] {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+}
+[data-totem="Panel"].tt-panel-full .panel {
+  border-color: var(--line) !important;
+  background: var(--bg) !important;
+}
+[data-totem="Panel"].tt-panel-full [data-part="title"].tab {
+  padding: 2px 6px !important;
+  line-height: 13px !important;
+}
+[data-totem="Panel"].tt-panel-full [data-part="content"] {
+  margin: 0 !important;
+  padding: 10px !important;
+}
+[data-totem="Callout"].tt-callout-full {
+  display: block !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  overflow: hidden !important;
+}
+[data-totem="Status"].tt-status-full,
+[data-totem="Status"].tt-status-full > [data-part="core"],
+[data-totem="Status"].tt-status-full .status {
+  display: block !important;
+  width: 100% !important;
+}
+[data-totem="Status"].tt-status-full [data-part="parameters"] > * {
+  width: 100%;
+}
+
+@media (max-width: 1180px) {
+  html, body {
+    overflow-x: hidden;
+    overflow-y: auto;
+  }
+  #app {
+    height: auto;
+    min-height: 100dvh;
+    overflow: visible;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

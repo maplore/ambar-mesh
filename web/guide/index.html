@@ -1,0 +1,129 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Field Guide — Solar Pico Balloons, Radiosondes &amp; HF Skywave | Ambar Mesh</title>
+  <meta name="description" content="Citizen upper-air field guide: what solar pico balloons and weather radiosondes are, hardware specs, how 20 mW WSPR crosses oceans, and a 5-step DIY launch and SDR listening handbook." />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-video-preview:-1" />
+  <link rel="canonical" href="https://ambarmesh.com/guide/" />
+  <meta property="og:type" content="article" />
+  <meta property="og:title" content="Ambar Mesh Field Guide — Solar Pico Balloons, Radiosondes &amp; DIY Upper-Air Science" />
+  <meta property="og:description" content="Hardware specs, citizen photography, SDR listening setup, and a complete 5-step DIY guide to upper-air ballooning." />
+  <meta property="og:url" content="https://ambarmesh.com/guide/" />
+  <meta property="og:image" content="https://ambarmesh.com/og/ambar-og.png" />
+  <link rel="icon" type="image/svg+xml" href="/img/ambar-icon.svg" />
+  <link rel="icon" href="/favicon.ico" sizes="32x32" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/style.css" />
+  <style>
+    body {
+      background: #07070a !important;
+      color: #ecebe6 !important;
+      overflow-y: auto !important;
+      height: auto !important;
+      margin: 0;
+    }
+    .guide-topbar {
+      position: sticky;
+      top: 0;
+      z-index: 40;
+      height: 46px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 18px;
+      background: rgba(7, 7, 10, 0.94);
+      border-bottom: 1px solid #3c3c44;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      letter-spacing: 0.08em;
+    }
+    .guide-topbar a {
+      color: #ecebe6;
+      text-decoration: none;
+    }
+    .guide-topbar .nav-links {
+      display: flex;
+      gap: 14px;
+      align-items: center;
+    }
+    .guide-topbar .nav-links a {
+      color: #c6c6ca;
+      border: 1px solid #2b2b36;
+      padding: 4px 10px;
+    }
+    .guide-topbar .nav-links a:hover {
+      border-color: #3ee0a8;
+      color: #3ee0a8;
+    }
+    .guide-shell {
+      position: relative !important;
+      display: block !important;
+      max-width: 1120px;
+      margin: 0 auto;
+      padding: 36px 22px 84px;
+    }
+    .guide-shell img {
+      max-width: 100%;
+      height: auto;
+    }
+  </style>
+</head>
+<body>
+  <header class="guide-topbar">
+    <a href="/"><strong>AMBAR MESH</strong></a>
+    <nav class="nav-links" aria-label="Guide navigation">
+      <a href="/">← LIVE GLOBE</a>
+      <a href="/mcp/">MCP SERVER</a>
+      <a href="https://github.com/maplore/ambar-mesh" target="_blank" rel="noopener">GITHUB</a>
+    </nav>
+  </header>
+  <main class="guide-shell">
+    
+    <article class="guide-canvas">
+
+      <!-- Band 1: Full-Width Real Stratospheric Horizon Hero -->
+      <header class="gd-hero">
+        <figure class="gd-hero-media">
+          <img src="/img/kanchanaburi_stratosphere.jpg" loading="lazy" decoding="async" alt="Earth's blue atmospheric horizon and black stratosphere photographed from a citizen high-altitude balloon at 29.4 km" />
+          <div class="gd-hero-scrim" aria-hidden="true"></div>
+          <div class="gd-hero-overlay">
+            <h1>What is flying 10 to 35 km above your head?</h1>
+            <p>Every signal on Ambar comes from a real high-altitude balloon or volunteer radio receiver operated by weather services, schools, and backyard builders.</p>
+          </div>
+          <figcaption class="gd-photo-credit">29.4 km over Kanchanaburi, Thailand · Openspace Project (CC BY-SA 2.0)</figcaption>
+        </figure>
+      </header>
+
+      <!-- Band 2: Solar Pico Balloons Explained + Real Launch Photo -->
+      <section class="gd-band">
+        <div class="gd-col-text">
+          <h2>Solar pico balloons</h2>
+          <p>A pico balloon is a foil superpressure envelope about one metre across, similar in film to a heavy party balloon, carrying a solar-powered radio board that weighs less than a handful of coins.</p>
+          <p>Unlike latex weather balloons that expand until they pop, a pico balloon is filled with only 5 to 8 grams of excess lift. Once it climbs to 10 to 15 km, the envelope pulls tight at constant volume and stops rising. Caught inside Earth's jet streams, a single flight can circle the planet for months or even years.</p>
+          <p>To stay under 20 grams, pico trackers carry no battery. They power off at sunset, wake automatically when dawn sunlight hits their tiny solar panels, and transmit 10 to 25 milliwatt WSPR tones (a weak-signal mode created by Nobel laureate Joe Taylor, K1JT) that bounce off the ionosphere and reach ground receivers thousands of kilometres away.</p>
+
+          <dl class="gd-facts num">
+            <div><dt>Cruise altitude</dt><dd>10 to 15 km (250 to 120 hPa jet stream)</dd></div>
+            <div><dt>Total payload mass</dt><dd>4 to 20 grams including solar cells and wire dipole</dd></div>
+            <div><dt>Radio output</dt><dd>10 to 25 mW on 20m / 10m HF WSPR or 2m APRS</dd></div>
+            <div><dt>Flight endurance</dt><dd>Weeks to 600+ days across multiple laps of Earth</dd></div>
+            <div><dt>Typical build cost</dt><dd>$60 to $140 USD per complete flight</dd></div>
+          </dl>
+        </div>
+
+        <figure class="gd-media">
+          <img src="/img/iu_balloon_release.jpg" loading="lazy" decoding="async" alt="Students and volunteer crew holding an inflated high-altitude balloon, red parachute, and lightweight payload frame before launch" />
+          <figcaption>Students and citizen builders preparing a high-altitude release in Indiana, July 2024 · IU South Bend crew (CC BY 4.0)</figcaption>
+        </figure>
+      
+  </main>
+  <script type="module">
+    import { initAnalytics } from "/js/analytics.js";
+    initAnalytics();
+  </script>
+</body>
+</html>
