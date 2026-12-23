@@ -1,0 +1,21 @@
+{
+  "name": "ambar",
+  "version": "0.1.0",
+  "description": "Connects AI assistants to Ambar Mesh's live global 10–35 km upper-air observatory (keyless Streamable HTTP at https://ambarmesh.com/mcp): active solar pico balloons, 24h weather radiosondes, volunteer wideband HF SDR listeners, 250 hPa ECMWF jet stream interpolation, and embedded SQLite ECMWF IFS vs. NOAA GFS wind verification history.",
+  "author": {
+    "name": "Maplore",
+    "url": "https://ambarmesh.com"
+  },
+  "homepage": "https://ambarmesh.com/mcp/",
+  "repository": "https://github.com/maplore/ambar-mcp",
+  "license": "Apache-2.0",
+  "keywords": [
+    "ambar",
+    "meteorology",
+    "picoballoon",
+    "radiosonde",
+    "wspr",
+    "mcp"
+  ],
+  "mcpServers": "./.mcp.json"
+}

@@ -1,0 +1,8 @@
+{
+  "mcpServers": {
+    "ambar": {
+      "type": "http",
+      "url": "https://ambarmesh.com/mcp"
+    }
+  }
+}

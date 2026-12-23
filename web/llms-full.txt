@@ -1,0 +1,52 @@
+# Ambar Mesh — Full Machine & Research Reference
+
+Canonical URL: https://ambarmesh.com/
+Maintainer: Maplore (https://maplore.in/)
+Refresh Cadence: Every 5 minutes via pure-Rust binary (`ambar-ingest`, ~42 MB RSS, SQLite WAL + append-only daily NDJSON)
+
+## 1. What Ambar Measures
+
+Ambar tracks three physical upper-air and ground observing networks simultaneously and benchmarks real upper-air winds against operational numerical weather prediction (NWP) models:
+
+1. **Solar Pico Balloons (10 to 15 km / 250 to 120 hPa):**
+   - Sub-20 gram superpressure foil envelopes (such as SBS-13 or 36-inch heavy mylar) filled to 5 to 8 grams of excess free lift so they float at constant altitude inside planetary jet streams for weeks, months, or over a year.
+   - Battery-free solar payloads (QRP Labs U4B 1.8g, Traquito Jetpack ~2–4g, ZachTek WSPR-TX Pico 5.4g) sleep during solar night, wake at sunrise, and transmit 10 to 25 mW HF WSPR or VHF APRS packets decoded up to 19,000+ km away via ionospheric skywave bounce.
+2. **Synoptic Weather Radiosondes (0 to 35 km):**
+   - Twice-daily meteorological balloons (00Z and 12Z UTC) carrying Vaisala RS41 (~109 g), Meteomodem M20 (~36 g), iMet-4, Meisei, and Changwang sondes ascending to 30–35 km burst altitude while transmitting live temperature, relative humidity, pressure, and GPS wind on 400–406 MHz.
+3. **Ground Volunteer SDR Listening Mesh (0 m):**
+   - Roughly 1,900 wideband HF receivers (Web-888, KiwiSDR, UberSDR, wsprdaemon, WSJT-X) and automated 403 MHz sonde receivers (RTL-SDR + radiosonde_auto_rx, TTGO LoRa32 + rdzTTGOsonde).
+
+## 2. Forecast Wind Verification Methodology & Caveats
+
+- **Log-Pressure Interpolation:** Each craft's geometric altitude is converted to barometric pressure using the International Standard Atmosphere (ISA), then log-pressure interpolated across five pressure levels (300, 250, 200, 150, 100 hPa) on both **ECMWF IFS 0.25°** and **NOAA GFS Seamless**.
+- **2D Vector Error:** Reported error (`err_ecmwf_vec_kt`, `err_gfs_vec_kt`) is the full Euclidean 2D wind vector difference |V_obs - V_model| in knots, capturing both wind speed and directional shear discrepancy.
+- **48-Hour Float Advection:** Forward float paths are integrated hourly with 2nd-order Runge-Kutta (RK2) advection across a cached 6-hourly global ECMWF wind cube with clean antimeridian splitting.
+- **Drift & Telemetry Hygiene:**
+  - Six-character WSPR Maidenhead grids quantize position to ~4x8 km cells; observed drift velocity enforces a minimum 40-minute / 20 km baseline to prevent grid-step sawtooth noise.
+  - Coarse 4-character WSPR-only tracks (`alt_source = "estimated_float"`) are stored raw in the archive but strictly excluded from headline MAE benchmarks and corridor error rollups.
+  - Radiosondes are only scored against forecast models at verified 8,000 to 15,500 m fixes (`wind_alt_m`, non-burst) so stratospheric 30+ km readings never compare against the 150 hPa cube ceiling.
+  - SondeHub represents volunteer open-radio reception rather than private government WMO GTS links, and pico balloon temperature sensors report sunlit board temperature rather than shielded ambient air temperature.
+
+## 3. Live JSON Schemas
+
+- `GET /data/fleet.json`: `{ schema_version, generated_utc, stats: { active_balloons, global_sondes_24h, global_wspr_rx_24h, wspr_spots_24h, missions, scoreboard }, balloons: [...], sondes: [...] }`
+- `GET /data/timeseries.json`: `{ schema_version, generated_utc, archive: { db_bytes, total_obs, float_obs, sonde_obs, verified_err_obs, unique_crafts, benchmark_ticks, jet_snapshots, first_obs_iso, latest_obs_iso }, hourly_7d: [...], ticks_24h: [...], corridors_7d: [...] }`
+- `GET /data/rx_stations.json`: Array of `{ id, callsign, loc, lat, lon, spots_24h, uniq_tx_24h, max_dist_km, bands, receiver_sw, last_seen_iso, zone, sparse_corridor }`
+- `GET /data/jet_250.json`: 12° global 250 hPa ECMWF U/V wind grid (`lat0, lon0, dlat, dlon, ny, nx, speed_kt_max, u, v`)
+- `GET /data/status.json`: Freshness heartbeat, ingest latency (`ingest_ms`), memory (`rss_kb`), scoreboard, and archive totals.
+
+## 4. Frequently Asked Questions
+
+- **Can anyone start listening without a radio licence?** Yes. Receiving 403 MHz weather balloons or HF WSPR signals requires no licence in most countries; a ~$35 RTL-SDR dongle + Raspberry Pi running `radiosonde_auto_rx` can decode local balloons up to ~350 km away.
+- **What licence is needed to launch a solar pico balloon?** Transmitting on amateur HF WSPR or 2m APRS bands requires an amateur radio licence (e.g., US Technician/General, UK Foundation, Indian ASOC), plus compliance with national unmanned free-balloon rules such as FAA Part 101 (under 4 lb / 1.8 kg exemption in the US).
+## Model Context Protocol (MCP) Integration
+Ambar Mesh serves a live, keyless, strictly read-only Streamable HTTP MCP server (`com.ambarmesh/upper-air`) at `https://ambarmesh.com/mcp` with discovery metadata at `https://ambarmesh.com/mcp/server-card` and `https://ambarmesh.com/.well-known/mcp.json`.
+Available read-only tools:
+1. `get_observatory_status` — Live active fleet counts, ECMWF IFS vs. NOAA GFS MAE/RMSE scoreboard, 250 hPa peak jet speed, SQLite archive coverage, and data freshness.
+2. `search_balloons` — Filter active solar pico balloons by callsign, hardware, mission (`circumnavigators`, `model_divergence`, `data_sparse`), zone, altitude, or forecast error.
+3. `get_balloon_detail` — Full live telemetry, pressure, wind errors, 48h RK2 advection endpoint, top HF listeners, and recent archived SQLite history for a callsign.
+4. `search_radiosondes` — Query active 24h weather balloons (Vaisala RS41, Meteomodem M20, iMet-4, Meisei, Changwang) climbing to 35 km.
+5. `get_wind_verification_history` — Query embedded SQLite WAL archive for hourly ECMWF vs. GFS MAE/bias curves (1–168h) and 7-day regional corridor rankings.
+6. `get_hf_listeners` — Query ~1,900 volunteer wideband HF SDR receivers by callsign, zone, HF band (`40m`–`10m`), or skywave range.
+7. `get_jet_stream_point` — Bilinearly interpolate the live global 250 hPa (~10.4 km) ECMWF IFS jet-stream wind vector at any `(lat, lon)`.
+Contact: hello@maplore.in

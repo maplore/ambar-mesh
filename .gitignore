@@ -1,0 +1,12 @@
+/target/
+/cache/
+/archive/
+/web/data/
+**/*.rs.bk
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.ndjson
+*.csv
+*.tmp
+.DS_Store

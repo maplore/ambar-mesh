@@ -1,0 +1,12 @@
+{
+  "name": "ambar",
+  "version": "0.1.0",
+  "description": "Live global 10–35 km upper-air telemetry & ECMWF/GFS wind verification MCP (https://ambarmesh.com/mcp).",
+  "author": {
+    "name": "Maplore",
+    "url": "https://ambarmesh.com"
+  },
+  "homepage": "https://ambarmesh.com/mcp/",
+  "license": "Apache-2.0",
+  "mcpServers": "./.mcp.json"
+}

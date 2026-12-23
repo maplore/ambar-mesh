@@ -1,0 +1,22 @@
+[package]
+name = "ambar-ingest"
+description = "Single-binary CLI for running the Ambar Mesh live upper-air ingestor, wind verification archive, and CSV dataset exporter."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+authors.workspace = true
+keywords = ["meteorology", "wspr", "radiosonde", "picoballoon", "cli"]
+categories = ["science", "command-line-utilities"]
+
+[dependencies]
+ambar-core = { path = "../ambar-core" }
+chrono.workspace = true
+clap.workspace = true
+reqwest.workspace = true
+serde_json.workspace = true
+serde.workspace = true
+tokio.workspace = true
+tracing.workspace = true
+tracing-subscriber.workspace = true

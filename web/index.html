@@ -1,0 +1,667 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Ambar — Live Global Upper-Air Observatory (10 to 35 km)</title>
+  <meta name="description" content="Track live solar pico balloons, weather radiosondes, and global HF SDR receivers on an interactive 3D globe, verified every five minutes against ECMWF IFS and NOAA GFS upper-air wind forecasts." />
+  <meta name="keywords" content="pico balloon tracker, WSPR live map, radiosonde tracker, upper air wind verification, ECMWF vs GFS, stratospheric balloons, SondeHub, HF skywave, citizen atmospheric science" />
+  <meta name="author" content="Ambar Mesh / Maplore" />
+  <meta name="theme-color" content="#05080F" />
+  <meta name="application-name" content="Ambar" />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-video-preview:-1" id="metaRobots" />
+  <link rel="canonical" href="https://ambarmesh.com/" />
+  <link rel="alternate" type="text/plain" href="/llms.txt" title="Ambar Mesh for language models" />
+  <link rel="alternate" type="text/plain" href="/llms-full.txt" title="Ambar Mesh full machine reference" />
+
+  <!-- Search engine ownership verification -->
+  <meta name="google-site-verification" content="0svbjWIVjiF3bpCXhyZBgIJCAj4COMoB1BIAzkJXaC4" />
+  <meta name="msvalidate.01" content="CED3538462EF40A9B9A460D411372307" />
+
+  <!-- Open Graph (Image + Looping Video) -->
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="Ambar" />
+  <meta property="og:locale" content="en_US" />
+  <meta property="og:url" content="https://ambarmesh.com/" />
+  <meta property="og:title" content="Ambar — Earth's 10 to 35 km Sky, Live" />
+  <meta property="og:description" content="Live 3D globe tracking solar pico balloons, weather radiosondes, and ~1,900 volunteer HF receivers checked every 5 minutes against ECMWF and GFS winds." />
+  <meta property="og:image" content="https://ambarmesh.com/og/ambar-og.png" />
+  <meta property="og:image:secure_url" content="https://ambarmesh.com/og/ambar-og.png" />
+  <meta property="og:image:type" content="image/png" />
+  <meta property="og:image:width" content="1200" />
+  <meta property="og:image:height" content="630" />
+  <meta property="og:image:alt" content="Ambar 3D globe suspended in a Milky Way galaxy displaying live 250 hPa jet streams, glowing solar pico balloons, ascending radiosonde spires, and HF ground stations." />
+  <meta property="og:video" content="https://ambarmesh.com/og/ambar-og.mp4" />
+  <meta property="og:video:secure_url" content="https://ambarmesh.com/og/ambar-og.mp4" />
+  <meta property="og:video:type" content="video/mp4" />
+  <meta property="og:video:width" content="1200" />
+  <meta property="og:video:height" content="630" />
+
+  <!-- Twitter / X Card -->
+  <meta name="twitter:card" content="summary_large_image" />
+  <meta name="twitter:url" content="https://ambarmesh.com/" />
+  <meta name="twitter:title" content="Ambar — Earth's 10 to 35 km Sky, Live" />
+  <meta name="twitter:description" content="Live solar pico balloons, weather radiosondes, and global HF receivers verified every 5 minutes against ECMWF & GFS." />
+  <meta name="twitter:image" content="https://ambarmesh.com/og/ambar-og.png" />
+  <meta name="twitter:image:alt" content="Ambar live 3D upper-air globe showing solar balloons, weather soundings, and 250 hPa jet streams." />
+
+  <!-- Structured Data (SEO & AI Search / GEO) -->
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@graph": [
+      {
+        "@type": "Organization",
+        "@id": "https://ambarmesh.com/#org",
+        "name": "Ambar Mesh",
+        "url": "https://ambarmesh.com/",
+        "parentOrganization": { "@type": "Organization", "name": "Maplore", "url": "https://maplore.in/" },
+        "logo": "https://ambarmesh.com/og/ambar-og.png"
+      },
+      {
+        "@type": "WebApplication",
+        "@id": "https://ambarmesh.com/#app",
+        "name": "Ambar — Global Upper-Air Observatory",
+        "url": "https://ambarmesh.com/",
+        "applicationCategory": "ScientificApplication",
+        "operatingSystem": "Web",
+        "isAccessibleForFree": true,
+        "publisher": { "@id": "https://ambarmesh.com/#org" },
+        "description": "Interactive 3D observatory fusing live WSPR solar pico balloons, SondeHub weather radiosondes, global HF SDR stations, and operational ECMWF IFS and NOAA GFS upper-air wind forecasts every five minutes.",
+        "screenshot": "https://ambarmesh.com/og/ambar-og.png"
+      },
+      {
+        "@type": "Dataset",
+        "@id": "https://ambarmesh.com/#dataset",
+        "name": "Ambar Verified Upper-Air Wind & Forecast Error Time-Series",
+        "description": "Append-only five-minute archive pairing real solar pico balloon and 8 to 15.5 km radiosonde wind measurements with simultaneous ECMWF IFS 0.25 degree and NOAA GFS Seamless forecasts.",
+        "url": "https://ambarmesh.com/#altitude",
+        "license": "https://creativecommons.org/licenses/by/4.0/",
+        "isAccessibleForFree": true,
+        "creator": { "@id": "https://ambarmesh.com/#org" },
+        "spatialCoverage": { "@type": "Place", "name": "Global upper troposphere and lower stratosphere (0 to 35 km)" },
+        "temporalCoverage": "2026-12-21/..",
+        "distribution": [
+          { "@type": "DataDownload", "encodingFormat": "application/json", "contentUrl": "https://ambarmesh.com/data/fleet.json", "name": "Live fleet and radiosondes snapshot" },
+          { "@type": "DataDownload", "encodingFormat": "application/json", "contentUrl": "https://ambarmesh.com/data/timeseries.json", "name": "Hourly verified ECMWF vs GFS forecast error time-series" },
+          { "@type": "DataDownload", "encodingFormat": "application/json", "contentUrl": "https://ambarmesh.com/data/rx_stations.json", "name": "Global HF SDR listening mesh" }
+        ]
+      },
+      {
+        "@type": "FAQPage",
+        "@id": "https://ambarmesh.com/#faq",
+        "mainEntity": [
+          {
+            "@type": "Question",
+            "name": "What is a solar pico balloon?",
+            "acceptedAnswer": { "@type": "Answer", "text": "A solar pico balloon is a foil superpressure envelope about one metre wide filled with 5 to 8 grams of excess lift so it floats level at 10 to 15 km inside planetary jet streams for months. Carrying a battery-free solar tracker under 20 grams, it powers off at sunset, wakes at sunrise, and transmits 10 to 25 mW WSPR or APRS packets." }
+          },
+          {
+            "@type": "Question",
+            "name": "How can a 20 milliwatt balloon signal be heard across oceans?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Pico balloons use WSPR (Weak Signal Propagation Reporter) on amateur HF bands such as 20 metres (14 MHz) and 10 metres (28 MHz). Those radio waves bounce between Earth and the ionosphere, allowing volunteer SDR stations to decode them up to 19,000 km away." }
+          },
+          {
+            "@type": "Question",
+            "name": "How does Ambar check weather model wind error?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Every five minutes a compiled Rust ingestor converts each airborne fix to barometric pressure under the International Standard Atmosphere, interpolates 300 to 100 hPa wind vectors from ECMWF IFS 0.25 degree and NOAA GFS, computes 2D vector error in knots, and logs verified fixes into a persistent SQLite WAL and daily NDJSON time-series archive." }
+          },
+          {
+            "@type": "Question",
+            "name": "Can ordinary citizens listen to weather balloons without a radio licence?",
+            "acceptedAnswer": { "@type": "Answer", "text": "Yes. Receiving 403 MHz weather radiosondes or HF WSPR signals requires no licence in most countries. A $35 RTL-SDR USB dongle and Raspberry Pi running open-source radiosonde_auto_rx can decode local weather soundings up to 350 km away." }
+          }
+        ]
+      },
+      {
+        "@type": "HowTo",
+        "@id": "https://ambarmesh.com/#diy",
+        "name": "How to start listening to weather balloons or launch a solar pico balloon",
+        "description": "Five-step citizen guide from zero-licence 403 MHz reception to launching a sub-20 gram solar superpressure balloon.",
+        "step": [
+          { "@type": "HowToStep", "position": 1, "name": "Start by receiving", "text": "Connect an RTL-SDR dongle and 403 MHz ground-plane antenna to a Raspberry Pi running radiosonde_auto_rx to decode local weather balloons." },
+          { "@type": "HowToStep", "position": 2, "name": "Obtain an amateur radio licence and check airspace rules", "text": "Transmitting on HF WSPR or 2m APRS requires a valid amateur radio callsign and compliance with national free-balloon rules such as FAA Part 101." },
+          { "@type": "HowToStep", "position": 3, "name": "Wire and bench-test the solar payload", "text": "Attach a 32 to 36 AWG wire dipole and miniature solar cells to a U4B, Traquito Jetpack, or ZachTek tracker and verify GPS lock and WSPR decoding outdoors." },
+          { "@type": "HowToStep", "position": 4, "name": "Pre-stretch and weigh exact free lift", "text": "Pre-stretch an SBS-13 or heavy foil envelope with air, then fill with hydrogen or helium to 5 to 8 grams of free lift measured on a 0.01 g scale." },
+          { "@type": "HowToStep", "position": 5, "name": "Forecast the trajectory and launch at calm sunrise", "text": "Check upper-air trajectories on predict.sondehub.org, release into calm dawn air away from obstacles, and track live on SondeHub Amateur, WSPR Live, and Ambar." }
+        ]
+      }
+    ]
+  }
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
+  <link href="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.css" rel="stylesheet" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%23060910'/%3E%3Ccircle cx='16' cy='16' r='10' fill='none' stroke='%23F5E3AE' stroke-width='1.5' opacity='0.45'/%3E%3Ccircle cx='16' cy='16' r='4.2' fill='%23F5E3AE'/%3E%3C/svg%3E" />
+  <link href="style.css" rel="stylesheet" />
+</head>
+<body data-view="sky">
+  <!-- Persistent Living Stage (never remounts across views) -->
+  <canvas id="galaxyCanvas" aria-hidden="true"></canvas>
+  <div id="map" aria-label="Live upper-air map"></div>
+  <canvas id="jetCanvas" aria-hidden="true"></canvas>
+  <canvas id="opticsCanvas" aria-hidden="true"></canvas>
+  <div class="stage-vignette" aria-hidden="true"></div>
+
+  <!-- Pixel-Locked Persistent Navigation Header -->
+  <header class="topbar" role="banner">
+    <div class="tb-left">
+      <a class="brand" href="#sky" id="brandHome">
+        <span class="brand-orb" aria-hidden="true"></span>
+        <span class="brand-word">Ambar</span>
+      </a>
+      <span class="utc-readout num" id="utcClock" title="Coordinated Universal Time">--:-- UTC</span>
+      <button type="button" class="fresh-ind num" id="freshInd" title="Data freshness from Rust ingestor (click to sync)"><i class="fresh-dot" id="freshDot"></i><span id="freshText">—</span></button>
+    </div>
+
+    <nav class="primary-nav" id="primaryNav" aria-label="Observatory views">
+      <button type="button" class="pnav-btn" data-view="sky" aria-current="page">Sky</button>
+      <button type="button" class="pnav-btn" data-view="voyage">Tour</button>
+      <button type="button" class="pnav-btn" data-view="atmosphere">Altitude</button>
+      <button type="button" class="pnav-btn" data-view="scope">Guide</button>
+    </nav>
+
+    <div class="tb-right">
+      <button type="button" class="tb-tool" id="btnOpenSearch" title="Find callsign, serial, or grid (K)">
+        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="9" cy="9" r="5.5"/><path d="M13.5 13.5 17 17"/></svg>
+        <span class="tb-tool-label">Find</span>
+      </button>
+      <button type="button" class="tb-tool" id="btnAudio" aria-pressed="false" title="Toggle ambient audio">
+        <span class="audio-bars" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span class="tb-tool-label">Sound</span>
+      </button>
+      <button type="button" class="tb-tool" id="btnProjection" aria-pressed="true" title="Switch between 3D globe and flat map">
+        <svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="7"/><ellipse cx="10" cy="10" rx="3.2" ry="7"/><path d="M3.4 10h13.2"/></svg>
+        <span class="tb-tool-label" id="projLabel">Globe</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Slide-over Node Manifest Drawer -->
+  <aside class="drawer glass" id="nodeDrawer" aria-label="Live node index" aria-hidden="true">
+    <div class="drawer-head">
+      <div class="drawer-title-row">
+        <h2 id="drawerTitle">All active nodes</h2>
+        <button type="button" class="icon-btn" id="btnCloseDrawer" aria-label="Close index">✕</button>
+      </div>
+      <div class="drawer-controls">
+        <input type="search" id="drawerSearch" class="drawer-input" placeholder="Callsign, hardware, region..." autocomplete="off" />
+        <select id="feedSort" class="drawer-select" aria-label="Sort nodes">
+          <option value="default">Prominence</option>
+          <option value="alt">Altitude</option>
+          <option value="err">Wind error</option>
+          <option value="spd">Wind speed</option>
+          <option value="endurance">Endurance</option>
+        </select>
+      </div>
+    </div>
+    <div class="drawer-list" id="feedList"></div>
+  </aside>
+
+  <!-- SKY VIEW HUD: Single Centered Minimal Instrument Dock -->
+  <section class="sky-hud" id="skyHud" aria-label="Sky controls">
+    <div class="sky-dock-wrap" id="skyDockWrap">
+      <div class="sky-dock glass" role="toolbar" aria-label="Observatory controls">
+        <button type="button" class="dock-btn" id="btnToggleDrawer" aria-expanded="false" title="Open node index (I)">
+          <svg viewBox="0 0 18 18" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><path d="M3 5h12M3 9h12M3 13h8"/></svg>
+          <span>Index</span>
+        </button>
+
+        <span class="dock-sep" aria-hidden="true"></span>
+
+        <div class="mission-seg" id="missionTabs" role="group" aria-label="Node filters">
+          <button type="button" class="mtab active" data-mission="all">All</button>
+          <button type="button" class="mtab" data-mission="circumnavigators">Floats</button>
+          <button type="button" class="mtab" data-mission="model_divergence">Drift Δ</button>
+          <button type="button" class="mtab" data-mission="data_sparse">Remote</button>
+          <button type="button" class="mtab" data-mission="active_soundings">Sondes</button>
+          <button type="button" class="mtab" data-mission="rx_mesh">RX</button>
+        </div>
+
+        <span class="dock-sep" aria-hidden="true"></span>
+
+        <div class="layers-anchor">
+          <button type="button" class="dock-btn" id="btnLayers" aria-expanded="false" title="Display & layer settings">
+            <svg viewBox="0 0 18 18" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"><path d="M3 5.5h12M6 5.5a1.5 1.5 0 1 0 0 .01M3 12.5h12M12 12.5a1.5 1.5 0 1 0 0 .01"/></svg>
+            <span>Display</span>
+          </button>
+
+          <div class="layers-pop glass hidden" id="layersPop">
+            <div class="pop-sec">
+              <div class="pop-label">Jet stream</div>
+              <div class="pop-seg-3" role="group" aria-label="Jet stream flow">
+                <button type="button" class="cbtn" data-flow="calm" id="btnFlowCalm" aria-pressed="false">Calm</button>
+                <button type="button" class="cbtn" data-flow="vivid" id="btnFlowVivid" aria-pressed="true">Vivid</button>
+                <button type="button" class="cbtn" data-flow="off" id="btnFlowOff" aria-pressed="false">Still</button>
+              </div>
+            </div>
+
+            <div class="pop-sec">
+              <div class="pop-label">Scene</div>
+              <div class="pop-seg-2">
+                <button type="button" class="cbtn" id="btnTwilight" aria-pressed="true">Twilight</button>
+                <button type="button" class="cbtn" id="btnGalaxy" aria-pressed="true">Galaxy</button>
+              </div>
+            </div>
+
+            <div class="pop-sec">
+              <div class="pop-label">Forecast model</div>
+              <div class="pop-seg-2" role="group" aria-label="Forecast model">
+                <button type="button" class="cbtn active" data-model="ecmwf" id="btnModelEcmwf">ECMWF</button>
+                <button type="button" class="cbtn" data-model="gfs" id="btnModelGfs">GFS</button>
+              </div>
+              <div class="pop-meta num dim" id="modelBenchLine">Loading benchmark...</div>
+            </div>
+
+            <div class="pop-sec">
+              <div class="pop-label">Layers</div>
+              <label class="chk-row"><input type="checkbox" id="chkFloats" checked /><span>Solar floats</span><span class="num dim" id="cntFloats">—</span></label>
+              <label class="chk-row"><input type="checkbox" id="chkSondes" checked /><span>Radiosondes</span><span class="num dim" id="cntSondes">—</span></label>
+              <label class="chk-row"><input type="checkbox" id="chkRx" checked /><span>Ground RX</span><span class="num dim" id="cntRx">—</span></label>
+              <label class="chk-row"><input type="checkbox" id="chkTrails" checked /><span>Float tracks</span></label>
+              <label class="chk-row"><input type="checkbox" id="chkForecast" checked /><span>48h drift paths</span></label>
+              <label class="chk-row"><input type="checkbox" id="chkLinks" checked /><span>HF radio links</span></label>
+            </div>
+
+            <div class="pop-sec legend-mini dim">
+              <span><i class="dot lamp"></i>Day float</span>
+              <span><i class="dot ghost"></i>Night float</span>
+              <span><i class="dot green"></i>Ascent</span>
+              <span><i class="dot teal"></i>RX sweep</span>
+              <span><i class="dot red"></i>&gt;15 kt Δ</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- TOUR VIEW HUD -->
+  <section class="voyage-hud" id="voyageHud" aria-label="Guided tour" aria-hidden="true">
+    <div class="voyage-card glass">
+      <h2 class="voyage-title" id="voyageTitle">Loading live stops...</h2>
+      <p class="voyage-body" id="voyageBody"></p>
+      <div class="voyage-meta num" id="voyageMeta"></div>
+      <div class="voyage-nav">
+        <button type="button" class="vnav-btn" id="btnVoyagePrev">Previous</button>
+        <div class="voyage-bars" id="voyageBars" aria-hidden="true"></div>
+        <button type="button" class="vnav-btn vnav-primary" id="btnVoyageNext">Next stop</button>
+        <button type="button" class="vnav-link" id="btnVoyageExit">Exit tour</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- RIGHT NODE INSPECTOR -->
+  <aside class="inspector glass hidden" id="nodeInspector" aria-label="Selected node telemetry">
+    <div class="insp-head">
+      <div class="ih-main">
+        <div class="ih-kind" id="inspKind">Node</div>
+        <h2 class="ih-id num" id="inspId">—</h2>
+        <div class="ih-sub" id="inspSub">—</div>
+      </div>
+      <div class="ih-actions">
+        <button type="button" class="icon-btn" id="btnFlyNode" title="Center camera on node">⌖</button>
+        <button type="button" class="icon-btn" id="btnCopyNode" title="Copy link to node">⧉</button>
+        <button type="button" class="icon-btn" id="btnCloseInsp" title="Close (Esc)">✕</button>
+      </div>
+    </div>
+    <div class="insp-body" id="inspBody"></div>
+  </aside>
+
+  <!-- ALTITUDE VIEW -->
+  <section class="overlay-view" id="atmosphereView" aria-label="Altitude cross-section" aria-hidden="true">
+    <div class="atmo-shell">
+      <div class="atmo-head">
+        <div>
+          <h1>Altitude cross-section</h1>
+          <p class="atmo-lead">Active solar balloons and weather soundings plotted by altitude and longitude from the surface to 36 km. Select any point to locate it on the globe.</p>
+        </div>
+        <div class="seg-group atmo-filter" id="atmoFilter" role="group" aria-label="Filter cross-section">
+          <button type="button" class="cbtn active" data-af="all">All airborne</button>
+          <button type="button" class="cbtn" data-af="floats">Floats</button>
+          <button type="button" class="cbtn" data-af="sondes">Sondes</button>
+          <button type="button" class="cbtn" data-af="div">High error</button>
+        </div>
+      </div>
+
+      <div class="atmo-stage glass">
+        <canvas id="atmoCanvas"></canvas>
+        <div class="atmo-tip hidden" id="atmoTip"></div>
+      </div>
+
+      <div class="atmo-grid">
+        <div class="atmo-panel glass">
+          <div class="ap-head">
+            <div>
+              <h3>Forecast vector error</h3>
+              <p class="ap-sub">Observed upper-air winds compared against ECMWF IFS and NOAA GFS across verified tracks.</p>
+            </div>
+            <div class="seg-group" role="group" aria-label="Forecast model">
+              <button type="button" class="cbtn active" data-ifm="ecmwf" id="ifmEcmwf">ECMWF</button>
+              <button type="button" class="cbtn" data-ifm="gfs" id="ifmGfs">GFS</button>
+            </div>
+          </div>
+          <div class="interf-wrap">
+            <canvas id="interfCanvas"></canvas>
+            <div class="interf-stats num" id="interfStats"></div>
+          </div>
+        </div>
+
+        <div class="atmo-panel glass">
+          <div class="ap-head">
+            <div>
+              <h3>Daylight split and HF bands</h3>
+              <p class="ap-sub">Sunlit versus nocturnal solar balloons and active amateur radio bands across ground receivers.</p>
+            </div>
+          </div>
+          <div class="term-grid" id="termStats"></div>
+          <div class="band-chart-wrap" id="globalBandStrip"></div>
+        </div>
+      </div>
+      <div class="atmo-panel glass ts-panel">
+        <div class="ap-head">
+          <div>
+            <h3>Verified forecast error history</h3>
+            <p class="ap-sub">Append-only SQLite time-series logged every five minutes by the Rust engine across verified telemetry floats and 8 to 15.5 km radiosondes.</p>
+          </div>
+          <div class="ts-meta num" id="tsArchiveMeta">Loading archive...</div>
+        </div>
+
+        <div class="ts-grid">
+          <div class="ts-chart-wrap">
+            <canvas id="tsCanvas"></canvas>
+            <div class="atmo-tip hidden" id="tsTip"></div>
+          </div>
+          <div class="ts-corridors">
+            <div class="ts-subhead">7-day corridor error (MAE)</div>
+            <div class="cor-list num" id="corridorList"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- CITIZEN FIELD GUIDE & DIY HANDBOOK (#scope / #guide / #about) -->
+  <section class="overlay-view" id="scopeView" aria-label="Citizen upper-air field guide" aria-hidden="true">
+    <article class="guide-canvas">
+
+      <!-- Band 1: Full-Width Real Stratospheric Horizon Hero -->
+      <header class="gd-hero">
+        <figure class="gd-hero-media">
+          <img src="img/kanchanaburi_stratosphere.jpg" alt="Earth's blue atmospheric horizon and black stratosphere photographed from a citizen high-altitude balloon at 29.4 km" />
+          <div class="gd-hero-scrim" aria-hidden="true"></div>
+          <div class="gd-hero-overlay">
+            <h1>What is flying 10 to 35 km above your head?</h1>
+            <p>Every signal on Ambar comes from a real high-altitude balloon or volunteer radio receiver operated by weather services, schools, and backyard builders.</p>
+          </div>
+          <figcaption class="gd-photo-credit">29.4 km over Kanchanaburi, Thailand · Openspace Project (CC BY-SA 2.0)</figcaption>
+        </figure>
+      </header>
+
+      <!-- Band 2: Solar Pico Balloons Explained + Real Launch Photo -->
+      <section class="gd-band">
+        <div class="gd-col-text">
+          <h2>Solar pico balloons</h2>
+          <p>A pico balloon is a foil superpressure envelope about one metre across, similar in film to a heavy party balloon, carrying a solar-powered radio board that weighs less than a handful of coins.</p>
+          <p>Unlike latex weather balloons that expand until they pop, a pico balloon is filled with only 5 to 8 grams of excess lift. Once it climbs to 10 to 15 km, the envelope pulls tight at constant volume and stops rising. Caught inside Earth's jet streams, a single flight can circle the planet for months or even years.</p>
+          <p>To stay under 20 grams, pico trackers carry no battery. They power off at sunset, wake automatically when dawn sunlight hits their tiny solar panels, and transmit 10 to 25 milliwatt WSPR tones (a weak-signal mode created by Nobel laureate Joe Taylor, K1JT) that bounce off the ionosphere and reach ground receivers thousands of kilometres away.</p>
+
+          <dl class="gd-facts num">
+            <div><dt>Cruise altitude</dt><dd>10 to 15 km (250 to 120 hPa jet stream)</dd></div>
+            <div><dt>Total payload mass</dt><dd>4 to 20 grams including solar cells and wire dipole</dd></div>
+            <div><dt>Radio output</dt><dd>10 to 25 mW on 20m / 10m HF WSPR or 2m APRS</dd></div>
+            <div><dt>Flight endurance</dt><dd>Weeks to 600+ days across multiple laps of Earth</dd></div>
+            <div><dt>Typical build cost</dt><dd>$60 to $140 USD per complete flight</dd></div>
+          </dl>
+        </div>
+
+        <figure class="gd-media">
+          <img src="img/iu_balloon_release.jpg" alt="Students and volunteer crew holding an inflated high-altitude balloon, red parachute, and lightweight payload frame before launch" />
+          <figcaption>Students and citizen builders preparing a high-altitude release in Indiana, July 2024 · IU South Bend crew (CC BY 4.0)</figcaption>
+        </figure>
+      </section>
+
+      <!-- Band 3: Real Stories From People Around the World -->
+      <section class="gd-band gd-band-stack">
+        <div class="gd-side">
+          <h2>Real flights people tracked</h2>
+          <p>No government agency owns this network. Ordinary builders launch from parks and school fields, and hundreds of volunteer listeners keep each flight alive across oceans.</p>
+        </div>
+
+        <div class="gd-stories">
+          <div class="story-row">
+            <span class="story-tag num" id="storyLiveTag">Live now</span>
+            <div class="story-main">
+              <h3 id="storyLiveTitle">SP2ROC-41: More than a year aloft on solar power</h3>
+              <p id="storyLiveBody">Currently active on Ambar's live globe, this lightweight ZachTek WSPR tracker has drifted around the northern hemisphere jet streams for over 550 days without a battery, waking every morning to report its altitude, drift speed, and Maidenhead grid.</p>
+              <button type="button" class="story-jump" id="btnLocateVeteran">Locate this flight on the globe →</button>
+            </div>
+          </div>
+
+          <div class="story-row">
+            <span class="story-tag num">Feb 2023</span>
+            <div class="story-main">
+              <h3>K9YO-15: A $12 hobby club balloon over Alaska and Yukon</h3>
+              <p>Launched by the Northern Illinois Bottlecap Balloon Brigade near Chicago for STEM outreach, this silver foil balloon stayed aloft for 123 days and nearly completed seven laps around Earth. Its final check-in came off southwestern Alaska on February 11, 2023, the same day a $439,000 Sidewinder missile downed an unidentified object over Yukon along its projected NOAA HYSPLIT drift path.</p>
+              <a class="ext-link" href="https://nibbb.org/" target="_blank" rel="noopener">Northern Illinois Bottlecap Balloon Brigade (nibbb.org) ↗</a>
+            </div>
+          </div>
+
+          <div class="story-row">
+            <span class="story-tag num">Global archive</span>
+            <div class="story-main">
+              <h3>Crossing the Southern Ocean on 10 milliwatts</h3>
+              <p>Early amateur flights such as Andy Nguyen's VK3YT PS-46 proved a 10 mW foil balloon could cross the Southern Ocean twice (over 110,000 km) while decoded entirely by backyard radio listeners. Today, thousands of citizen trajectories are archived openly for atmospheric researchers studying jet-stream wave dynamics.</p>
+              <a class="ext-link" href="https://picoballoonarchive.org/" target="_blank" rel="noopener">The Pico Balloon Archive (picoballoonarchive.org) ↗</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Band 4: Weather Radiosondes & Volunteer Ground SDR Stations (Photo-Anchored) -->
+      <section class="gd-band gd-dual-showcase">
+        <div class="showcase-item">
+          <figure class="gd-media">
+            <img src="img/vaisala_rs41_pair.jpg" alt="Recovered Vaisala RS92 and RS41-SGP weather radiosondes lying beside a blue ballpoint pen for size comparison" />
+            <figcaption>Recovered Vaisala RS92 (left) and RS41-SGP (right) next to a ballpoint pen after flights from KNMI De Bilt · FW (CC BY-SA 4.0)</figcaption>
+          </figure>
+          <h2>Weather radiosondes (0 to 35 km)</h2>
+          <p>Twice a day at 00:00 and 12:00 UTC, roughly 800 meteorological offices worldwide release latex balloons carrying disposable white boxes like the Vaisala RS41 (~109 g) or Meteomodem M20 (~36 g).</p>
+          <p>As air thins, the latex balloon stretches from 1.5 metres wide on the ground to nearly 10 metres across before bursting around 30 to 35 km in −60°C air. A small parachute lowers the sonde while its 403 MHz radio beams live temperature, humidity, and GPS wind every second. Citizen "sonde hunters" track landing paths to recover them from fields.</p>
+        </div>
+
+        <div class="showcase-item">
+          <div class="gd-photo-pair">
+            <figure class="gd-media">
+              <img src="img/rtl_sdr_ground.jpg" alt="Silver RTL-SDR USB software-defined radio receiver with coax adapters on a workbench" />
+              <figcaption>A $35 RTL-SDR dongle decodes local 403 MHz weather balloons · Joeceads (CC BY-SA 4.0)</figcaption>
+            </figure>
+            <figure class="gd-media">
+              <img src="img/amateur_field_station.jpg" alt="Citizen amateur radio field station caravan and tall directional antenna mast under clear sky" />
+              <figcaption>Amateur radio field station OH0NC with mast on the Åland Islands · Henryk Kotowski (CC BY 2.5)</figcaption>
+            </figure>
+          </div>
+          <h2>Volunteer ground SDR stations</h2>
+          <p>No radio licence is required to receive. Anyone with a $35 RTL-SDR USB dongle and a Raspberry Pi running open-source software can decode local weather balloons within 200 to 350 km and feed live maps automatically.</p>
+          <p>For global pico balloons, volunteers hook wire dipoles or magnetic loops to wideband HF receivers like KiwiSDR, Web-888, or Airspy HF+. Running WSJT-X or wsprdaemon 24 hours a day, nearly 2,000 volunteer ears decode 10 mW skywaves bouncing halfway around the world.</p>
+        </div>
+      </section>
+
+      <!-- Band 5: Real Hardware People Actually Use (Clean Table + Direct Official Links) -->
+      <section class="gd-band gd-band-stack">
+        <div class="gd-side">
+          <h2>Hardware people use</h2>
+          <p>Verified boards, envelopes, and ground receivers actively flying and reporting on Ambar right now.</p>
+        </div>
+
+        <div class="hw-table-wrap">
+          <table class="hw-table num">
+            <thead>
+              <tr>
+                <th>Hardware</th>
+                <th>Role</th>
+                <th>Mass / Reach</th>
+                <th>Approx. cost</th>
+                <th>Source</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>QRP Labs U4B</strong></td>
+                <td>HF WSPR + GPS pico tracker</td>
+                <td>1.8 g (USB snapped)</td>
+                <td>~$46</td>
+                <td><a href="https://qrp-labs.com/u4b" target="_blank" rel="noopener">qrp-labs.com/u4b ↗</a></td>
+              </tr>
+              <tr>
+                <td><strong>Traquito Jetpack</strong></td>
+                <td>Open-source RP2040 WSPR tracker</td>
+                <td>~2 to 4 g board</td>
+                <td>~$14+ DIY</td>
+                <td><a href="https://traquito.github.io/" target="_blank" rel="noopener">traquito.github.io ↗</a></td>
+              </tr>
+              <tr>
+                <td><strong>ZachTek WSPR-TX Pico</strong></td>
+                <td>Pre-assembled HF WSPR tracker</td>
+                <td>5.4 g (~10.5 g w/ solar)</td>
+                <td>~$38 to $58</td>
+                <td><a href="https://www.zachtek.com/product-page/wspr-tx-pico-transmitter" target="_blank" rel="noopener">zachtek.com ↗</a></td>
+              </tr>
+              <tr>
+                <td><strong>SBS-13 Envelope</strong></td>
+                <td>Superpressure float balloon (0.5 m³)</td>
+                <td>~105 g · 13.1–13.7 km</td>
+                <td>~$40 to $55</td>
+                <td><a href="https://www.scientificballoonsolutions.com/" target="_blank" rel="noopener">scientificballoonsolutions.com ↗</a></td>
+              </tr>
+              <tr>
+                <td><strong>RTL-SDR + auto_rx</strong></td>
+                <td>403 MHz automated sonde station</td>
+                <td>Up to ~350 km line-of-sight</td>
+                <td>~$35 + Pi</td>
+                <td><a href="https://github.com/projecthorus/radiosonde_auto_rx" target="_blank" rel="noopener">projecthorus/radiosonde_auto_rx ↗</a></td>
+              </tr>
+              <tr>
+                <td><strong>TTGO LoRa32 + rdzTTGO</strong></td>
+                <td>Pocket handheld sonde chaser</td>
+                <td>Portable OLED tracker</td>
+                <td>~$25</td>
+                <td><a href="https://github.com/dl9rdz/rdz_ttgo_sonde" target="_blank" rel="noopener">dl9rdz/rdz_ttgo_sonde ↗</a></td>
+              </tr>
+              <tr>
+                <td><strong>Web-888 / KiwiSDR</strong></td>
+                <td>Wideband HF WSPR receiver</td>
+                <td>Up to 19,000+ km skywave</td>
+                <td>~$300</td>
+                <td><a href="https://www.rx-888.com/" target="_blank" rel="noopener">rx-888.com ↗</a> · <a href="http://kiwisdr.com/" target="_blank" rel="noopener">kiwisdr.com ↗</a></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Band 6: Complete Step-by-Step DIY Field Guide -->
+      <section class="gd-band">
+        <div class="gd-col-text">
+          <h2>DIY guide: how to listen or launch</h2>
+          <p>Most builders start on the ground for under $40, learn how upper-air winds and radio bands behave, and then launch their first solar float with a local radio club or school.</p>
+
+          <ol class="diy-steps">
+            <li>
+              <h3>Start by receiving (no licence needed)</h3>
+              <p>Connect an RTL-SDR dongle and a simple 403 MHz quarter-wave ground-plane antenna to a Raspberry Pi running <code>radiosonde_auto_rx</code>. Within 24 hours you will decode your nearest meteorological launch and see your station appear on SondeHub.</p>
+            </li>
+            <li>
+              <h3>Get an amateur radio licence and check aviation rules</h3>
+              <p>Transmitting on HF WSPR or 2m APRS requires a valid ham radio callsign (US Technician/General, UK Foundation, Indian ASOC). Check national unmanned free-balloon rules: in the US, FAA Part 101 exempts payloads under 4 lb (1.8 kg) from NOTAM filings, while still barring releases near airports or restricted airspace.</p>
+            </li>
+            <li>
+              <h3>Wire and bench-test your solar tracker</h3>
+              <p>Attach a lightweight 20-metre half-wave dipole made of 32 to 36 AWG enamelled magnet wire (~5 m per leg, ~1.5 g total) and two or three miniature solar cells angled like a tent so they catch low sun. Confirm GPS lock and verify your first WSPR decode outdoors in sunlight before launch day.</p>
+            </li>
+            <li>
+              <h3>Pre-stretch the envelope and weigh exact free lift</h3>
+              <p>Inflate your SBS-13 or heavy foil envelope lightly with air first to relax seams, empty it, then fill with hydrogen or helium while measuring neck lift on a 0.01 g jeweller's scale. Aim for 5 to 8 grams of free lift above the attached payload weight. Too little lift stalls in low clouds; too much bursts the seam at float.</p>
+            </li>
+            <li>
+              <h3>Forecast the path and release at calm sunrise</h3>
+              <p>Check upper-air trajectories on the SondeHub predictor to ensure your climb clears storms and busy approach corridors. Release gently into calm dawn air well away from trees and power lines, then watch your callsign light up worldwide on WSPR Live, SondeHub Amateur, and Ambar.</p>
+            </li>
+          </ol>
+        </div>
+
+        <div class="gd-diy-aside">
+          <figure class="gd-media">
+            <img src="img/iu_balloon_inflate.jpg" alt="Volunteers wearing gloves inflating a high-altitude balloon from a helium cylinder while checking lift on a hanging scale" />
+            <figcaption>Measuring exact neck lift with a hanging scale during helium inflation · IU South Bend crew (CC BY 4.0)</figcaption>
+          </figure>
+          <figure class="gd-media">
+            <img src="img/stratolab_balloon.jpg" alt="View above bright cloud tops from an ascending citizen stratospheric balloon with a jet contrail across dark blue sky" />
+            <figcaption>Passing jet-liner cruising altitude above cloud tops on an amateur stratospheric flight · StratoLab (CC BY 4.0)</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <!-- Band 7: Communities, References & How Ambar Verifies Winds -->
+      <section class="gd-band gd-band-last">
+        <div class="gd-col-text">
+          <h2>References and communities</h2>
+          <ul class="ref-list">
+            <li><a href="https://amateur.sondehub.org/" target="_blank" rel="noopener">SondeHub Amateur ↗</a>: Live global amateur pico and high-altitude balloon tracker</li>
+            <li><a href="https://sondehub.org/" target="_blank" rel="noopener">SondeHub Radiosondes ↗</a>: Worldwide volunteer 403 MHz weather sounding map</li>
+            <li><a href="https://predict.sondehub.org/" target="_blank" rel="noopener">SondeHub Trajectory Predictor ↗</a>: Free burst and float path simulator for launch planning</li>
+            <li><a href="https://wspr.live/" target="_blank" rel="noopener">WSPR Live ↗</a>: Open ClickHouse archive of 6M+ daily weak-signal HF spots</li>
+            <li><a href="https://www.wsprnet.org/" target="_blank" rel="noopener">WSPRnet ↗</a>: Weak Signal Propagation Reporter network and WSJT-X guides</li>
+            <li><a href="https://traquito.github.io/" target="_blank" rel="noopener">Traquito Pico Balloon Docs ↗</a>: Open-source Jetpack build guides, antennas, and lift calculators</li>
+            <li><a href="https://groups.io/g/picoballoon" target="_blank" rel="noopener">groups.io/g/picoballoon ↗</a>: Active global mailing list of pico balloon builders and flight reports</li>
+            <li><a href="https://wsprdaemon.org/" target="_blank" rel="noopener">wsprdaemon.org ↗</a>: Automated multi-band HF WSPR decoding for KiwiSDR and Web-888</li>
+          </ul>
+        </div>
+
+        <div class="gd-method-col">
+          <h2>How Ambar checks forecast wind error</h2>
+          <p>Every five minutes a single Rust binary queries WSPR Live and SondeHub, converts each craft's altitude to barometric pressure using the International Standard Atmosphere, and interpolates operational 300 to 100 hPa wind vectors from ECMWF IFS 0.25° and NOAA GFS. Because 6-character WSPR grids quantize position to ~4×8 km steps, drift velocity uses a minimum 40-minute / 20 km baseline, and coarse 4-character tracks are excluded from headline MAE scores.</p>
+          <p>SondeHub reflects volunteer open-radio reception rather than private government GTS links, and pico balloon temperature sensors measure solar-warmed circuit boards rather than shielded ambient air.</p>
+
+          <dl class="gd-facts num">
+            <div><dt>Current vector MAE</dt><dd id="specMae">—</dd></div>
+            <div><dt>WSPR spots (24h)</dt><dd id="specSpots">—</dd></div>
+            <div><dt>Ingest heartbeat</dt><dd id="specIngest">—</dd></div>
+          </dl>
+
+          <button type="button" class="ab-cta" id="btnReturnSky">Return to live globe</button>
+        </div>
+      </section>
+
+    </article>
+  </section>
+
+  <!-- Quick Command / Search Modal (K) -->
+  <div class="cmd-backdrop hidden" id="cmdBackdrop" role="dialog" aria-modal="true" aria-label="Find node">
+    <div class="cmd-box glass">
+      <div class="cmd-input-row">
+        <svg viewBox="0 0 20 20" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="9" cy="9" r="5.5"/><path d="M13.5 13.5 17 17"/></svg>
+        <input type="search" id="cmdInput" placeholder="Search callsign, sonde serial, grid locator, hardware, or region..." autocomplete="off" />
+        <button type="button" class="icon-btn" id="btnCloseCmd" aria-label="Close search">Esc</button>
+      </div>
+      <div class="cmd-results" id="cmdResults"></div>
+    </div>
+  </div>
+
+  <!-- Mobile Bottom Navigation Bar -->
+  <nav class="mobile-nav glass" id="mobileNav" aria-label="Observatory views">
+    <button type="button" class="mnav-btn" data-view="sky" aria-current="page">Sky</button>
+    <button type="button" class="mnav-btn" data-view="voyage">Tour</button>
+    <button type="button" class="mnav-btn" data-view="atmosphere">Altitude</button>
+    <button type="button" class="mnav-btn" data-view="scope">Guide</button>
+  </nav>
+
+  <!-- Floating Canvas Hover Readout -->
+  <div class="hover-tip hidden" id="hoverTip"></div>
+
+  <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@5.24.0/dist/maplibre-gl.js"></script>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
+EOF"
