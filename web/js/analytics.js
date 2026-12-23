@@ -3,7 +3,7 @@ let gaReady = false;
 
 export async function initAnalytics() {
   try {
-    const cfg = await fetch("site-config.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null));
+    const cfg = await fetch("/site-config.json", { cache: "no-cache" }).then((r) => (r.ok ? r.json() : null));
     if (!cfg || cfg.private_preview || !cfg.ga4_measurement_id) return;
     const h = window.location.hostname;
     if (/^(100\.|127\.|10\.|192\.168\.)/.test(h) || h === "localhost" || h.endsWith(".ts.net") || h.endsWith(".local")) return;

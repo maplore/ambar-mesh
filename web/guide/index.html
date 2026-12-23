@@ -82,7 +82,7 @@
     </nav>
   </header>
   <main class="guide-shell">
-    
+
     <article class="guide-canvas">
 
       <!-- Band 1: Full-Width Real Stratospheric Horizon Hero -->
@@ -119,7 +119,222 @@
           <img src="/img/iu_balloon_release.jpg" loading="lazy" decoding="async" alt="Students and volunteer crew holding an inflated high-altitude balloon, red parachute, and lightweight payload frame before launch" />
           <figcaption>Students and citizen builders preparing a high-altitude release in Indiana, July 2024 · IU South Bend crew (CC BY 4.0)</figcaption>
         </figure>
-      
+      </section>
+
+      <!-- Band 3: Real Stories From People Around the World -->
+      <section class="gd-band gd-band-stack">
+        <div class="gd-side">
+          <h2>Real flights people tracked</h2>
+          <p>No government agency owns this network. Ordinary builders launch from parks and school fields, and hundreds of volunteer listeners keep each flight alive across oceans.</p>
+        </div>
+
+        <div class="gd-stories">
+          <div class="story-row">
+            <span class="story-tag num" id="storyLiveTag">Live now</span>
+            <div class="story-main">
+              <h3 id="storyLiveTitle">SP2ROC-41: More than a year aloft on solar power</h3>
+              <p id="storyLiveBody">Currently active on Ambar's live globe, this lightweight ZachTek WSPR tracker has drifted around the northern hemisphere jet streams for over 550 days without a battery, waking every morning to report its altitude, drift speed, and Maidenhead grid.</p>
+              <button type="button" class="story-jump" id="btnLocateVeteran">Locate this flight on the globe →</button>
+            </div>
+          </div>
+
+          <div class="story-row">
+            <span class="story-tag num">Feb 2023</span>
+            <div class="story-main">
+              <h3>K9YO-15: A $12 hobby club balloon over Alaska and Yukon</h3>
+              <p>Launched by the Northern Illinois Bottlecap Balloon Brigade near Chicago for STEM outreach, this silver foil balloon stayed aloft for 123 days and nearly completed seven laps around Earth. Its final check-in came off southwestern Alaska on February 11, 2023, the same day a $439,000 Sidewinder missile downed an unidentified object over Yukon along its projected NOAA HYSPLIT drift path.</p>
+              <a class="ext-link" href="https://nibbb.org/" target="_blank" rel="noopener">Northern Illinois Bottlecap Balloon Brigade (nibbb.org) ↗</a>
+            </div>
+          </div>
+
+          <div class="story-row">
+            <span class="story-tag num">Global archive</span>
+            <div class="story-main">
+              <h3>Crossing the Southern Ocean on 10 milliwatts</h3>
+              <p>Early amateur flights such as Andy Nguyen's VK3YT PS-46 proved a 10 mW foil balloon could cross the Southern Ocean twice (over 110,000 km) while decoded entirely by backyard radio listeners. Today, thousands of citizen trajectories are archived openly for atmospheric researchers studying jet-stream wave dynamics.</p>
+              <a class="ext-link" href="https://picoballoonarchive.org/" target="_blank" rel="noopener">The Pico Balloon Archive (picoballoonarchive.org) ↗</a>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Band 4: Weather Radiosondes & Volunteer Ground SDR Stations (Photo-Anchored) -->
+      <section class="gd-band gd-dual-showcase">
+        <div class="showcase-item">
+          <figure class="gd-media">
+            <img src="/img/vaisala_rs41_pair.jpg" loading="lazy" decoding="async" alt="Recovered Vaisala RS92 and RS41-SGP weather radiosondes lying beside a blue ballpoint pen for size comparison" />
+            <figcaption>Recovered Vaisala RS92 (left) and RS41-SGP (right) next to a ballpoint pen after flights from KNMI De Bilt · FW (CC BY-SA 4.0)</figcaption>
+          </figure>
+          <h2>Weather radiosondes (0 to 35 km)</h2>
+          <p>Twice a day at 00:00 and 12:00 UTC, roughly 800 meteorological offices worldwide release latex balloons carrying disposable white boxes like the Vaisala RS41 (~109 g) or Meteomodem M20 (~36 g).</p>
+          <p>As air thins, the latex balloon stretches from 1.5 metres wide on the ground to nearly 10 metres across before bursting around 30 to 35 km in −60°C air. A small parachute lowers the sonde while its 403 MHz radio beams live temperature, humidity, and GPS wind every second. Citizen "sonde hunters" track landing paths to recover them from fields.</p>
+        </div>
+
+        <div class="showcase-item">
+          <div class="gd-photo-pair">
+            <figure class="gd-media">
+              <img src="/img/rtl_sdr_ground.jpg" loading="lazy" decoding="async" alt="Silver RTL-SDR USB software-defined radio receiver with coax adapters on a workbench" />
+              <figcaption>A $35 RTL-SDR dongle decodes local 403 MHz weather balloons · Joeceads (CC BY-SA 4.0)</figcaption>
+            </figure>
+            <figure class="gd-media">
+              <img src="/img/amateur_field_station.jpg" loading="lazy" decoding="async" alt="Citizen amateur radio field station caravan and tall directional antenna mast under clear sky" />
+              <figcaption>Amateur radio field station OH0NC with mast on the Åland Islands · Henryk Kotowski (CC BY 2.5)</figcaption>
+            </figure>
+          </div>
+          <h2>Volunteer ground SDR stations</h2>
+          <p>No radio licence is required to receive. Anyone with a $35 RTL-SDR USB dongle and a Raspberry Pi running open-source software can decode local weather balloons within 200 to 350 km and feed live maps automatically.</p>
+          <p>For global pico balloons, volunteers hook wire dipoles or magnetic loops to wideband HF receivers like KiwiSDR, Web-888, or Airspy HF+. Running WSJT-X or wsprdaemon 24 hours a day, nearly 2,000 volunteer ears decode 10 mW skywaves bouncing halfway around the world.</p>
+        </div>
+      </section>
+
+      <!-- Band 5: Real Hardware People Actually Use (Clean Table + Direct Official Links) -->
+      <section class="gd-band gd-band-stack">
+        <div class="gd-side">
+          <h2>Hardware people use</h2>
+          <p>Verified boards, envelopes, and ground receivers actively flying and reporting on Ambar right now.</p>
+        </div>
+
+        <div class="hw-table-wrap">
+          <table class="hw-table num">
+            <thead>
+              <tr>
+                <th>Hardware</th>
+                <th>Role</th>
+                <th>Mass / Reach</th>
+                <th>Approx. cost</th>
+                <th>Source</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>QRP Labs U4B</strong></td>
+                <td>HF WSPR + GPS pico tracker</td>
+                <td>1.8 g (USB snapped)</td>
+                <td>~$46</td>
+                <td><a href="https://qrp-labs.com/u4b" target="_blank" rel="noopener">qrp-labs.com/u4b ↗</a></td>
+              </tr>
+              <tr>
+                <td><strong>Traquito Jetpack</strong></td>
+                <td>Open-source RP2040 WSPR tracker</td>
+                <td>~2 to 4 g board</td>
+                <td>~$14+ DIY</td>
+                <td><a href="https://traquito.github.io/" target="_blank" rel="noopener">traquito.github.io ↗</a></td>
+              </tr>
+              <tr>
+                <td><strong>ZachTek WSPR-TX Pico</strong></td>
+                <td>Pre-assembled HF WSPR tracker</td>
+                <td>5.4 g (~10.5 g w/ solar)</td>
+                <td>~$38 to $58</td>
+                <td><a href="https://www.zachtek.com/product-page/wspr-tx-pico-transmitter" target="_blank" rel="noopener">zachtek.com ↗</a></td>
+              </tr>
+              <tr>
+                <td><strong>SBS-13 Envelope</strong></td>
+                <td>Superpressure float balloon (0.5 m³)</td>
+                <td>~105 g · 13.1–13.7 km</td>
+                <td>~$40 to $55</td>
+                <td><a href="https://www.scientificballoonsolutions.com/" target="_blank" rel="noopener">scientificballoonsolutions.com ↗</a></td>
+              </tr>
+              <tr>
+                <td><strong>RTL-SDR + auto_rx</strong></td>
+                <td>403 MHz automated sonde station</td>
+                <td>Up to ~350 km line-of-sight</td>
+                <td>~$35 + Pi</td>
+                <td><a href="https://github.com/projecthorus/radiosonde_auto_rx" target="_blank" rel="noopener">projecthorus/radiosonde_auto_rx ↗</a></td>
+              </tr>
+              <tr>
+                <td><strong>TTGO LoRa32 + rdzTTGO</strong></td>
+                <td>Pocket handheld sonde chaser</td>
+                <td>Portable OLED tracker</td>
+                <td>~$25</td>
+                <td><a href="https://github.com/dl9rdz/rdz_ttgo_sonde" target="_blank" rel="noopener">dl9rdz/rdz_ttgo_sonde ↗</a></td>
+              </tr>
+              <tr>
+                <td><strong>Web-888 / KiwiSDR</strong></td>
+                <td>Wideband HF WSPR receiver</td>
+                <td>Up to 19,000+ km skywave</td>
+                <td>~$300</td>
+                <td><a href="https://www.rx-888.com/" target="_blank" rel="noopener">rx-888.com ↗</a> · <a href="http://kiwisdr.com/" target="_blank" rel="noopener">kiwisdr.com ↗</a></td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- Band 6: Complete Step-by-Step DIY Field Guide -->
+      <section class="gd-band">
+        <div class="gd-col-text">
+          <h2>DIY guide: how to listen or launch</h2>
+          <p>Most builders start on the ground for under $40, learn how upper-air winds and radio bands behave, and then launch their first solar float with a local radio club or school.</p>
+
+          <ol class="diy-steps">
+            <li>
+              <h3>Start by receiving (no licence needed)</h3>
+              <p>Connect an RTL-SDR dongle and a simple 403 MHz quarter-wave ground-plane antenna to a Raspberry Pi running <code>radiosonde_auto_rx</code>. Within 24 hours you will decode your nearest meteorological launch and see your station appear on SondeHub.</p>
+            </li>
+            <li>
+              <h3>Get an amateur radio licence and check aviation rules</h3>
+              <p>Transmitting on HF WSPR or 2m APRS requires a valid ham radio callsign (US Technician/General, UK Foundation, Indian ASOC). Check national unmanned free-balloon rules: in the US, FAA Part 101 exempts payloads under 4 lb (1.8 kg) from NOTAM filings, while still barring releases near airports or restricted airspace.</p>
+            </li>
+            <li>
+              <h3>Wire and bench-test your solar tracker</h3>
+              <p>Attach a lightweight 20-metre half-wave dipole made of 32 to 36 AWG enamelled magnet wire (~5 m per leg, ~1.5 g total) and two or three miniature solar cells angled like a tent so they catch low sun. Confirm GPS lock and verify your first WSPR decode outdoors in sunlight before launch day.</p>
+            </li>
+            <li>
+              <h3>Pre-stretch the envelope and weigh exact free lift</h3>
+              <p>Inflate your SBS-13 or heavy foil envelope lightly with air first to relax seams, empty it, then fill with hydrogen or helium while measuring neck lift on a 0.01 g jeweller's scale. Aim for 5 to 8 grams of free lift above the attached payload weight. Too little lift stalls in low clouds; too much bursts the seam at float.</p>
+            </li>
+            <li>
+              <h3>Forecast the path and release at calm sunrise</h3>
+              <p>Check upper-air trajectories on the SondeHub predictor to ensure your climb clears storms and busy approach corridors. Release gently into calm dawn air well away from trees and power lines, then watch your callsign light up worldwide on WSPR Live, SondeHub Amateur, and Ambar.</p>
+            </li>
+          </ol>
+        </div>
+
+        <div class="gd-diy-aside">
+          <figure class="gd-media">
+            <img src="/img/iu_balloon_inflate.jpg" loading="lazy" decoding="async" alt="Volunteers wearing gloves inflating a high-altitude balloon from a helium cylinder while checking lift on a hanging scale" />
+            <figcaption>Measuring exact neck lift with a hanging scale during helium inflation · IU South Bend crew (CC BY 4.0)</figcaption>
+          </figure>
+          <figure class="gd-media">
+            <img src="/img/stratolab_balloon.jpg" loading="lazy" decoding="async" alt="View above bright cloud tops from an ascending citizen stratospheric balloon with a jet contrail across dark blue sky" />
+            <figcaption>Passing jet-liner cruising altitude above cloud tops on an amateur stratospheric flight · StratoLab (CC BY 4.0)</figcaption>
+          </figure>
+        </div>
+      </section>
+
+      <!-- Band 7: Communities, References & How Ambar Verifies Winds -->
+      <section class="gd-band gd-band-last">
+        <div class="gd-col-text">
+          <h2>References and communities</h2>
+          <ul class="ref-list">
+            <li><a href="https://amateur.sondehub.org/" target="_blank" rel="noopener">SondeHub Amateur ↗</a>: Live global amateur pico and high-altitude balloon tracker</li>
+            <li><a href="https://sondehub.org/" target="_blank" rel="noopener">SondeHub Radiosondes ↗</a>: Worldwide volunteer 403 MHz weather sounding map</li>
+            <li><a href="https://predict.sondehub.org/" target="_blank" rel="noopener">SondeHub Trajectory Predictor ↗</a>: Free burst and float path simulator for launch planning</li>
+            <li><a href="https://wspr.live/" target="_blank" rel="noopener">WSPR Live ↗</a>: Open ClickHouse archive of 6M+ daily weak-signal HF spots</li>
+            <li><a href="https://www.wsprnet.org/" target="_blank" rel="noopener">WSPRnet ↗</a>: Weak Signal Propagation Reporter network and WSJT-X guides</li>
+            <li><a href="https://traquito.github.io/" target="_blank" rel="noopener">Traquito Pico Balloon Docs ↗</a>: Open-source Jetpack build guides, antennas, and lift calculators</li>
+            <li><a href="https://groups.io/g/picoballoon" target="_blank" rel="noopener">groups.io/g/picoballoon ↗</a>: Active global mailing list of pico balloon builders and flight reports</li>
+            <li><a href="https://wsprdaemon.org/" target="_blank" rel="noopener">wsprdaemon.org ↗</a>: Automated multi-band HF WSPR decoding for KiwiSDR and Web-888</li>
+          </ul>
+        </div>
+
+        <div class="gd-method-col">
+          <h2>How Ambar checks forecast wind error</h2>
+          <p>Every five minutes a single Rust binary queries WSPR Live and SondeHub, converts each craft's altitude to barometric pressure using the International Standard Atmosphere, and interpolates operational 300 to 100 hPa wind vectors from ECMWF IFS 0.25° and NOAA GFS. Because 6-character WSPR grids quantize position to ~4×8 km steps, drift velocity uses a minimum 40-minute / 20 km baseline, and coarse 4-character tracks are excluded from headline MAE scores.</p>
+          <p>SondeHub reflects volunteer open-radio reception rather than private government GTS links, and pico balloon temperature sensors measure solar-warmed circuit boards rather than shielded ambient air.</p>
+
+          <dl class="gd-facts num">
+            <div><dt>Current vector MAE</dt><dd id="specMae">—</dd></div>
+            <div><dt>WSPR spots (24h)</dt><dd id="specSpots">—</dd></div>
+            <div><dt>Ingest heartbeat</dt><dd id="specIngest">—</dd></div>
+          </dl>
+
+          <button type="button" class="ab-cta" id="btnReturnSky">Return to live globe</button>
+        </div>
+      </section>
+
+    </article>
+  
   </main>
   <script type="module">
     import { initAnalytics } from "/js/analytics.js";
