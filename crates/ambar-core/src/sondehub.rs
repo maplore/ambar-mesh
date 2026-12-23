@@ -679,6 +679,6 @@ pub async fn fetch_radiosondes(
         });
     }
 
-    out.sort_by(|a, b| b.ts.cmp(&a.ts));
+    out.sort_by_key(|a| std::cmp::Reverse(a.ts));
     Ok((out, raw_count))
 }

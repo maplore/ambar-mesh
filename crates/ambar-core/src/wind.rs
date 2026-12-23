@@ -182,7 +182,7 @@ impl PointWindCache {
                                 } else {
                                     vec![&val]
                                 };
-                                for (&(li, lo), item) in chunk.iter().zip(items.into_iter()) {
+                                for (&(li, lo), item) in chunk.iter().zip(items) {
                                     if let Some(prof) = parse_cell_profile(item, now_ts) {
                                         self.cells.insert(cell_key(model, li, lo), prof);
                                     }
@@ -534,7 +534,7 @@ pub async fn load_or_fetch_wind_cube(
             )));
         }
 
-        for (&(iy, ix, _, _), item) in chunk.iter().zip(items.into_iter()) {
+        for (&(iy, ix, _, _), item) in chunk.iter().zip(items) {
             let Some(hourly) = item.get("hourly") else {
                 continue;
             };
