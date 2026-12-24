@@ -38,7 +38,7 @@ jobs:
           mkdir -p "dist/${PKG}"
           cp target/release/ambar-ingest target/release/ambar-mcp LICENSE NOTICE README.md "dist/${PKG}/"
           tar -C dist -czf "dist/${PKG}.tar.gz" "${PKG}"
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: release-${{ matrix.arch }}
           path: dist/*.tar.gz
