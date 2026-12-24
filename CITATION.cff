@@ -1,0 +1,26 @@
+cff-version: 1.2.0
+title: "Ambar Mesh: Live Global Upper-Air Observatory & Pure-Rust ECMWF/GFS Wind Verification Engine"
+message: "If you use Ambar Mesh software, live telemetry schemas, or upper-air wind verification methodology in research or operational work, please cite this repository."
+type: software
+authors:
+  - name: "Maplore"
+    email: "hello@maplore.in"
+    website: "https://maplore.in"
+repository-code: "https://github.com/maplore/ambar-mesh"
+url: "https://ambarmesh.com/"
+license: Apache-2.0
+version: "0.2.0"
+date-released: "2026-12-24"
+keywords:
+  - pico-balloon
+  - radiosonde
+  - wspr
+  - sondehub
+  - upper-air
+  - meteorology
+  - ecmwf
+  - gfs
+  - rust
+  - sqlite
+  - mcp
+  - earth-observation

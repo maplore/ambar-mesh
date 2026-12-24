@@ -4,21 +4,22 @@
 
 **Live Global Upper-Air Observatory & Verified Wind Forecast-Error Engine (10 to 35 km).**
 
-*Solar pico balloons, operational weather radiosondes, volunteer HF receivers, and continuous ECMWF IFS vs. NOAA GFS wind verification in one single-binary Rust engine and zero-build 3D globe.*
+*Solar pico balloons, operational weather radiosondes, volunteer HF SDR receivers, and continuous ECMWF IFS vs. NOAA GFS wind verification in one self-contained Rust engine, Svelte 5 cosmic observatory, and keyless MCP server.*
 
 <p>
   <a href="https://ambarmesh.com/"><img src="https://img.shields.io/badge/Live_Observatory-ambarmesh.com-f5e3ae?style=flat-square&labelColor=0b0f19" alt="Live Observatory" /></a>
-  <a href="LICENSE"><img src="https://img.shields.io/badge/Core_License-Apache--2.0-111827?style=flat-square" alt="Apache-2.0 License" /></a>
-  <a href="docs/DATA_SCHEMA.md"><img src="https://img.shields.io/badge/Live_Feeds-CC_BY_4.0-111827?style=flat-square" alt="CC BY 4.0 Open Data" /></a>
-  <a href="crates/ambar-core"><img src="https://img.shields.io/badge/Engine-Rust_%C2%B7_6.6_MB-111827?style=flat-square" alt="Rust 6.6 MB Binary" /></a>
-  <a href="METHODOLOGY.md"><img src="https://img.shields.io/badge/Archive-SQLite_WAL_%2B_NDJSON-111827?style=flat-square" alt="Embedded SQLite WAL" /></a>
-  <a href=".github/workflows/ci.yml"><img src="https://img.shields.io/badge/Frontend-Zero--Build_WebGL-10b981?style=flat-square" alt="Zero-Build WebGL" /></a>
+  <a href="https://github.com/maplore/ambar-mesh/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/maplore/ambar-mesh/ci.yml?branch=main&style=flat-square&label=CI&labelColor=0b0f19" alt="CI Status" /></a>
+  <a href="https://github.com/maplore/ambar-mesh/releases/latest"><img src="https://img.shields.io/github/v/release/maplore/ambar-mesh?style=flat-square&label=Release&color=3ee0a8&labelColor=0b0f19" alt="Latest Release" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/License-Apache--2.0-111827?style=flat-square&labelColor=0b0f19" alt="Apache-2.0 License" /></a>
+  <a href="https://ambarmesh.com/mcp/"><img src="https://img.shields.io/badge/MCP-Keyless_HTTP-7aa8ff?style=flat-square&labelColor=0b0f19" alt="Keyless MCP Server" /></a>
+  <a href="https://github.com/maplore/ambar-mesh/discussions"><img src="https://img.shields.io/badge/Community-Discussions-10b981?style=flat-square&labelColor=0b0f19" alt="GitHub Discussions" /></a>
 </p>
 
 <p>
   <a href="https://ambarmesh.com/"><strong>Live Globe</strong></a> &nbsp;·&nbsp;
-  <a href="https://ambarmesh.com/#atmosphere"><strong>Altitude Lab</strong></a> &nbsp;·&nbsp;
-  <a href="https://ambarmesh.com/#scope"><strong>Citizen DIY Guide</strong></a> &nbsp;·&nbsp;
+  <a href="https://ambarmesh.com/guide/"><strong>Citizen Field Guide</strong></a> &nbsp;·&nbsp;
+  <a href="https://ambarmesh.com/mcp/"><strong>MCP Docs</strong></a> &nbsp;·&nbsp;
+  <a href="docs/ARCHITECTURE.md"><strong>Architecture</strong></a> &nbsp;·&nbsp;
   <a href="METHODOLOGY.md"><strong>Methodology</strong></a> &nbsp;·&nbsp;
   <a href="docs/DATA_SCHEMA.md"><strong>Data Schema</strong></a> &nbsp;·&nbsp;
   <a href="https://ambarmesh.com/llms.txt"><strong>llms.txt</strong></a>
@@ -36,63 +37,46 @@
 
 ## Why Ambar Mesh Exists
 
-Between surface weather stations (`0 km`) and polar-orbiting satellites (`500+ km`) lies Earth's steering layer: the **10 to 35 km upper troposphere and lower stratosphere**. Jet streams here steer tropical cyclones, monsoons, atmospheric rivers, and transoceanic aviation — yet large swaths of the tropical oceans, South Asia, Africa, and the Southern Hemisphere have sparse operational balloon soundings.
+Between `10` and `35 km` above Earth, planetary jet streams steer storms, aviation corridors, and monsoons — yet operational radiosonde launches remain heavily concentrated over North America, Europe, and East Asia while vast stretches of the tropical oceans and Southern Hemisphere stay sparsely sampled.
 
-Every day, hundreds of lightweight **solar pico balloons** (`< 20 g`, battery-free foil envelopes riding jet streams for months or years) and **weather radiosondes** (Vaisala RS41, Meteomodem M20, iMet-4, Meisei, Changwang climbing to 35 km) broadcast live position, altitude, and drift telemetry over open amateur and meteorological radio networks (**WSPR Live** and **SondeHub**).
+At the same time, hundreds of amateur radio operators and citizen scientists fly **sub-20 gram solar superpressure pico balloons** broadcasting `10–25 mW` WSPR and APRS packets across oceans to ~`1,900` volunteer wideband HF SDR receivers, while hundreds of operational weather radiosondes (`Vaisala RS41`, `Meteomodem M20`, `iMet-4`, `Meisei`, `Changwang`) report live vertical soundings through SondeHub.
 
-**Ambar Mesh** fuses those open radio streams into a single auditable Rust engine that:
-1. Tracks every active solar float, climbing radiosonde, and wideband HF SDR listener worldwide in real time.
-2. Compares **measured in-situ upper-air winds** against operational **ECMWF IFS 0.25°** and **NOAA GFS** model profiles every five minutes.
-3. Persists every verified observation into an **append-only SQLite WAL + daily NDJSON time-series archive** so model forecast errors over remote corridors compound into an auditable historical record instead of vanishing off the screen.
+**Ambar Mesh** fuses these open networks every five minutes, compares observed stratospheric drift and sounding winds directly against operational **ECMWF IFS 0.25°** and **NOAA GFS** upper-air forecasts, logs every verified measurement into an embedded **SQLite WAL** time-series archive, and exposes the result through a live 3D observatory and a keyless MCP server.
 
 ---
 
-## Explore the Four Live Surfaces
+## What You Can Explore Live
 
-| Surface | What You Can Do | Route |
+| Surface | Description | Link |
 | :--- | :--- | :--- |
-| **Sky** | Explore a transparent MapLibre GL v5 3D globe floating in procedural 3D parallax starfields with slow 250 hPa jet-stream ribbons, astronomical twilight terminator, distinct living optics for solar floats, drift divergences (`> 15 kt`), climbing sondes, HF skywave arcs, and optional generative stratosphere audio. | [`ambarmesh.com`](https://ambarmesh.com/) |
-| **Tour** | Step through a six-stop guided tour dynamically generated from the highest-signal flights, sharpest forecast errors, longest-endurance circumnavigators, and furthest HF hops active right now. | [`ambarmesh.com/#voyage`](https://ambarmesh.com/#voyage) |
-| **Altitude** | Inspect a live `0–36 km` altitude-by-longitude cross-section (click any point to fly to it), polar ECMWF vs. GFS vector error interferometer, sunlit/nocturnal float split, HF band spectrum, and the live **SQLite verified forecast-error time-series** + **7-day corridor MAE leaderboard**. | [`ambarmesh.com/#atmosphere`](https://ambarmesh.com/#atmosphere) |
-| **Guide** | A citizen upper-air field guide and 5-step DIY handbook covering how solar pico balloons, radiosondes, and SDR ground receivers work, real flight stories, hardware specs, and links to listen or launch your own. | [`ambarmesh.com/#scope`](https://ambarmesh.com/#scope) |
+| **Live Sector Globe** | Interactive 3D WebGL globe suspended in a procedural Milky Way starfield with `2,100` live 250 hPa jet-stream ribbons, pulsing solar pico floats, `+12h/+24h/+36h/+48h` RK2 drift forecasts, ascending radiosonde spires, HF RX skywave arcs, visitor-IP local sector radar, and optional Web Audio stratospheric sonification. | [`ambarmesh.com`](https://ambarmesh.com/) |
+| **RF Intercept & Archive Views** | Built-in instrument modes inside the observatory for inspecting HF band propagation, regional listening-mesh coverage gaps, ECMWF vs. GFS forecast-error series, and corridor verification leaderboards. | [`ambarmesh.com`](https://ambarmesh.com/) |
+| **Citizen Field Guide** | Standalone illustrated field guide and 5-step DIY handbook covering solar pico balloons, weather radiosondes, SDR ground stations, hardware specs, and how to listen or launch. | [`ambarmesh.com/guide/`](https://ambarmesh.com/guide/) |
+| **Keyless MCP Endpoint** | Connect Claude, ChatGPT, Grok, Hermes, or Cursor to 7 live strictly read-only upper-air tools with zero API key or account setup. | [`ambarmesh.com/mcp/`](https://ambarmesh.com/mcp/) |
 
 ---
 
-## System Architecture
+## Architecture Overview
 
 ```mermaid
 flowchart LR
-    WSPR["WSPR Live ClickHouse SQL<br/>(~6.4M spots / 24h)"] --> ING
-    SONDE["SondeHub v2 Streams<br/>(Amateur + Radiosondes)"] --> ING
-    NWP["Open-Meteo Upper-Air<br/>(ECMWF IFS 0.25° & NOAA GFS)"] --> ING
-
-    subgraph ENGINE["ambar-ingest (Single 6.6 MB Rust Binary · 5-min cadence)"]
-        ING["Ingest & Drift Hygiene<br/>(40m / 20km baseline)"] --> VER["ISA Log-Pressure<br/>Wind Verification + 48h RK2"]
-        VER --> DB["Embedded SQLite WAL<br/>+ Daily NDJSON Archive"]
-        VER --> PUB["Atomic JSON Publisher"]
-    end
-
-    DB -->|"export-csv / 7d rollups"| PUB
-    PUB -->|"fleet / rx / jet / timeseries / status"| WEB["Zero-Build ES Module UI<br/>(MapLibre GL v5 3D Globe + Optics)"]
+  WSPR["WSPR Live<br/>(ClickHouse SQL)"] --> ING["ambar-ingest<br/>(Single Rust Binary · ~45 MB RSS)"]
+  SH["SondeHub & Amateur<br/>(gzip JSON)"] --> ING
+  OM["Open-Meteo<br/>(ECMWF IFS 0.25° + NOAA GFS)"] --> ING
+  ING --> SQL["Embedded SQLite WAL<br/>+ Daily NDJSON Archive"]
+  ING --> PUB["Atomic Static JSON<br/>fleet · rx · jet_250 · timeseries · status"]
+  SQL -. "read-only" .-> MCP["ambar-mcp<br/>(Keyless Streamable HTTP)"]
+  PUB -. "read-only" .-> MCP
+  PUB --> WEB["Svelte 5 Observatory (web-app/)<br/>MapLibre GL 5 · Cosmic Optics · Web Audio"]
 ```
 
----
-
-## License
-
-| Component | Scope | License |
-| :--- | :--- | :--- |
-| **Rust Engine & CLI** | `crates/ambar-core`, `crates/ambar-ingest` (telemetry ingestion, ISA wind verification, RK2 advection, SQLite WAL archiver, CSV exporter) | **[Apache-2.0](LICENSE)** |
-| **Observatory Frontend** | `web/` zero-build ES module 3D WebGL globe, optics renderer, altitude lab, and citizen DIY guide | **[Apache-2.0](LICENSE)** |
-| **Live Public Snapshots & Docs** | Live JSON endpoints (`ambarmesh.com/data/*`), `llms.txt`, `llms-full.txt`, and verification methodology | **[CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)** |
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for detailed component specs and trust boundaries.
 
 ---
 
----
+## Keyless MCP Server for AI Agents
 
-## Connect AI Agents (Keyless MCP — Claude, ChatGPT, Grok, Hermes, Cursor)
-
-Ambar Mesh ships a standalone `4.3 MB` pure-Rust Streamable HTTP MCP server ([`crates/ambar-mcp/`](crates/ambar-mcp)) backed directly by the live 5-minute snapshots and read-only SQLite WAL archive — **no API key or account required**:
+Ambar Mesh ships a pure-Rust Streamable HTTP MCP server ([`crates/ambar-mcp/`](crates/ambar-mcp)) backed by the live 5-minute snapshots and read-only SQLite WAL archive — **no API key or account required**:
 
 ```json
 {
@@ -105,84 +89,52 @@ Ambar Mesh ships a standalone `4.3 MB` pure-Rust Streamable HTTP MCP server ([`c
 }
 ```
 
-- **Claude Code:** `claude mcp add --transport http ambar https://ambarmesh.com/mcp`
+- **Claude Web / Desktop:** Live in the **Claude Connectors Directory** (`Ambar Mesh`), or via CLI: `claude mcp add --transport http ambar https://ambarmesh.com/mcp`
+- **Official MCP Registry:** Published as `com.ambarmesh/upper-air`
 - **NousResearch Hermes:** `hermes mcp add ambar --url https://ambarmesh.com/mcp`
 - **xAI Grok:** `grok mcp add ambar --transport http https://ambarmesh.com/mcp`
-- **In-Repo Plugin Manifests & Discovery:** [`plugins/ambar-mcp/`](plugins/ambar-mcp/README.md) · [`web/.well-known/mcp.json`](web/.well-known/mcp.json) · [`web/mcp/index.html`](web/mcp/index.html)
-
-### Available MCP Tools (7 Read-Only) & Onboarding Prompts (5 Native)
-
-| Tool | Purpose |
-| :--- | :--- |
-| `get_observatory_status` | Live active fleet counts, ECMWF IFS vs. NOAA GFS MAE/RMSE scoreboard, 250 hPa peak jet speed, SQLite archive totals, and freshness. |
-| `search_balloons` | Filter active solar pico balloons by callsign, hardware, mission lens, zone, altitude, or wind forecast error (`{}` returns top 10). |
-| `get_balloon_detail` | Live telemetry, pressure (hPa), ECMWF/GFS vector errors, 48h RK2 advection endpoint, top HF listeners, and recent SQLite history. |
-| `search_radiosondes` | Search active 24h operational weather radiosondes (Vaisala RS41, Meteomodem M20, iMet-4, Meisei, Changwang). |
-| `get_wind_verification_history` | Query embedded SQLite WAL archive for hourly ECMWF vs. GFS MAE/bias curves (`1–168h`) and 7-day regional corridor rankings. |
-| `get_hf_listeners` | Query ~1,900 volunteer wideband HF SDR listeners by callsign, zone, HF band (`40m`–`10m`), or skywave range. |
-| `get_jet_stream_point` | Bilinearly interpolate the live global `250 hPa` (~10.4 km) ECMWF IFS jet-stream wind vector at any `(lat, lon)`. |
-
-**Native MCP Onboarding Prompts (`prompts/list` & `prompts/get`):** `welcome_briefing` (live sky briefing + 5 starter questions), `wind_forecast_audit`, `track_solar_floats`, `jet_stream_check`, and `remote_corridor_blindspots`.
-
-## Operational Footprint
-
-Measured on a standard Linux VPS running the release binary (`cargo build --release --bin ambar-ingest`):
-
-| Metric | Measured Value |
-| :--- | :--- |
-| **Binary size** | `6.6 MB` stripped LTO binary (statically bundles SQLite via `rusqlite`, pure-Rust TLS via `rustls`) |
-| **Peak memory (RSS)** | `~42 MB` during full global ingest (`MemoryMax=192M` systemd ceiling) |
-| **End-to-end ingest latency** | `~7.8 s` per 5-minute cycle (WSPR ClickHouse + SondeHub + ECMWF/GFS + SQLite WAL + atomic JSON) |
-| **External database server** | None — single embedded SQLite WAL file + append-only daily NDJSON stream |
-| **Frontend build step** | None — 8 native ES modules (`web/js/*.js`), zero bundler or Node runtime required |
+- **Config-Only Plugin Repo & Manifests:** [`maplore/ambar-mcp`](https://github.com/maplore/ambar-mcp) · [`plugins/ambar-mcp/`](plugins/ambar-mcp/README.md) · [`web/.well-known/mcp.json`](web/.well-known/mcp.json)
 
 ---
 
-## Quickstart (Run Locally in 30 Seconds)
+## Quick Start (Self-Host or Contribute)
 
-### Prerequisites
-- **Rust 1.78+** (`rustup` with `cargo`, `rustfmt`, `clippy`)
-- Any static HTTP server (e.g., `python3 -m http.server`) to preview `web/`
+### Option A — Prebuilt Linux Binaries (`x86_64` & `aarch64`)
+Download the latest verified release tarball and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/maplore/ambar-mesh/releases/latest):
 
-### 1. Clone, test, and build
+```bash
+tar -xzf ambar-mesh-v0.2.0-linux-x86_64.tar.gz
+cd ambar-mesh-v0.2.0-linux-x86_64
+./ambar-ingest run --out-dir ./data --cache-dir ./cache --archive-dir ./archive
+./ambar-mcp --bind 127.0.0.1:8964 --data-dir ./data --archive-dir ./archive
+```
 
+### Option B — Build From Source (Rust + Svelte 5)
 ```bash
 git clone https://github.com/maplore/ambar-mesh.git
 cd ambar-mesh
 
-# Run unit tests & strict clippy checks
-cargo test --workspace
-cargo clippy --workspace --all-targets -- -D warnings
+# Verify Rust formatting, strict clippy, unit tests, Svelte build, and manifests
+./scripts/verify-local.sh
 
-# Build the optimized single binary
-cargo build --release --bin ambar-ingest
-```
-
-### 2. Run one live global ingest & archive cycle
-
-```bash
-./target/release/ambar-ingest run \
-  --out-dir ./web/data \
+# Run one live ingest tick
+cargo run --release --bin ambar-ingest -- run \
+  --out-dir ./data \
   --cache-dir ./cache \
   --archive-dir ./archive
+
+# Start local Svelte 5 dev server
+cd web-app && npm ci && npm run dev
 ```
 
-This fetches live WSPR + SondeHub + ECMWF/GFS upper-air winds, writes deduplicated verified observations into `./archive/ambar_ts.sqlite3` and `./archive/daily/obs-YYYY-MM-DD.ndjson`, and atomically populates `./web/data/{fleet,rx_stations,jet_250,timeseries,status}.json`.
-
-### 3. Open the 3D Observatory locally
-
+### Option C — Docker
 ```bash
-python3 -m http.server 8080 --directory web
-# Open http://localhost:8080/
-```
-
-### 4. Export verified observations to CSV
-
-```bash
-./target/release/ambar-ingest export-csv \
-  --archive-dir ./archive \
-  --out ./ambar-verified-30d.csv \
-  --days 30
+docker build -t ambar-mesh .
+# Run one ingest tick
+docker run --rm -v ambar_data:/var/lib/ambar --entrypoint /usr/local/bin/ambar-ingest ambar-mesh \
+  run --out-dir /var/lib/ambar/data --cache-dir /var/lib/ambar/cache --archive-dir /var/lib/ambar/archive
+# Serve read-only MCP on :8964
+docker run -d -p 8964:8964 -v ambar_data:/var/lib/ambar ambar-mesh
 ```
 
 ---
@@ -191,32 +143,30 @@ python3 -m http.server 8080 --directory web
 
 ```text
 ambar-mesh/
-├── Cargo.toml                       # Rust workspace manifest (Apache-2.0, LTO release profile)
 ├── crates/
-│   ├── ambar-core/src/
-│   │   ├── wspr.rs                  # WSPR Live ClickHouse SQL queries & telemetry decoding
-│   │   ├── sondehub.rs              # SondeHub v2 amateur balloon & synoptic radiosonde client
-│   │   ├── wind.rs                  # Open-Meteo ECMWF IFS 0.25° & NOAA GFS vertical profiles + 250 hPa cube
-│   │   ├── advect.rs                # Antimeridian-safe 48-hour RK2 forward drift trajectories
-│   │   ├── archive.rs               # Embedded SQLite WAL + daily NDJSON deduplicated time-series store
-│   │   ├── geo.rs                   # Maidenhead grid math, ISA pressure conversion, geodesic bearings
-│   │   └── model.rs                 # Core domain & JSON serialization structs
-│   ├── ambar-ingest/src/main.rs     # Single-binary CLI (`run`, `export-csv`)
-│   └── ambar-mcp/src/main.rs        # Keyless Streamable HTTP MCP server (7 tools + 5 onboarding prompts)
-├── web/
-│   ├── index.html                   # Observatory shell, JSON-LD @graph, OpenGraph + Twitter metadata
-│   ├── style.css                    # Dark obsidian IBM Plex Sans + Syne instrument stylesheet
-│   ├── js/                          # 8 zero-build ES modules (main, state, galaxy, optics, atmosphere, inspector, audio, analytics)
-│   ├── img/                         # Self-hosted CC-licensed citizen balloon & SDR photography
-│   ├── og/                          # 1200×630 OpenGraph image (PNG/JPG) & 6s H.264 looping video
-│   ├── llms.txt & llms-full.txt     # Machine-readable AI discovery & endpoint manifests
+│   ├── ambar-core/                  # Maidenhead math, ISA log-pressure, RK2 drift, SQLite WAL, wind engine
+│   ├── ambar-ingest/                # Single-binary 5-minute telemetry ingestor & archive writer
+│   └── ambar-mcp/                   # Keyless Streamable HTTP MCP server (7 read-only tools + prompts)
+├── web-app/                         # Svelte 5 + TypeScript + Vite 6 + MapLibre GL 5 + @totemui/svelte UI
+│   ├── src/App.svelte               # Sector / RF Intercept / Archive zero-shift instrumentation shell
+│   └── src/lib/                     # Cosmic galaxy/optics renderer, visitor-IP geo, Web Audio, GA4 loader
+├── web/                             # Static public site, compiled bundle, Field Guide, MCP docs, SEO/AI files
+│   ├── guide/index.html             # Standalone 7-photo Citizen Field Guide
+│   ├── mcp/index.html               # Interactive MCP onboarding docs
+│   ├── llms.txt & llms-full.txt     # Machine-readable AI discovery manifests
 │   └── sitemap.xml                  # Image + video XML sitemap
-├── plugins/ambar-mcp/               # Config-only plugin manifests (Claude, ChatGPT, Grok, Hermes, Cursor)
-├── docs/DATA_SCHEMA.md              # Live JSON, SQLite WAL, and CSV export schemas
-├── METHODOLOGY.md                   # Atmospheric math, drift hygiene, and verification caveats
-├── CONTRIBUTING.md                  # Contribution guidelines & local verification commands
-├── SECURITY.md                      # Security & data provenance policy
-└── .github/workflows/ci.yml         # Automated Rust fmt, clippy, tests, release build & JS checks
+├── plugins/ambar-mcp/               # Config-only MCP plugin manifests (zero executable code)
+├── docs/
+│   ├── ARCHITECTURE.md              # End-to-end system architecture & trust boundaries
+│   └── DATA_SCHEMA.md               # Live JSON, SQLite WAL, and CSV schemas
+├── Dockerfile                       # Multi-stage Rust builder → slim runtime container
+├── CITATION.cff                     # BibTeX / APA academic citation metadata
+├── CHANGELOG.md                     # SemVer release history
+├── METHODOLOGY.md                   # Atmospheric math, drift hygiene, and scientific caveats
+├── CONTRIBUTING.md                  # Contribution guide, PR workflow & local verification
+├── CODE_OF_CONDUCT.md               # Contributor Covenant 2.1 (hello@maplore.in)
+├── SECURITY.md                      # Responsible disclosure & data provenance policy
+└── .github/                         # CI (Rust + Svelte + manifests), Release builds, Auto-labeler, Dependabot
 ```
 
 ---
@@ -226,12 +176,14 @@ ambar-mesh/
 - **WSPR Live** (`db1.wspr.live`) — open ClickHouse mirror of Weak Signal Propagation Reporter decodes.
 - **SondeHub & SondeHub Amateur** (`api.v2.sondehub.org`) — open volunteer radiosonde and amateur high-altitude balloon telemetry.
 - **Open-Meteo** — operational **ECMWF IFS 0.25°** and **NOAA GFS** upper-air pressure-level wind grids (`300–100 hPa`).
-- **MapLibre GL JS** & **CARTO Dark Matter** — open WebGL globe rendering.
-- **Citizen Field Guide Photography** — CC-licensed Wikimedia Commons contributors (credited inline in `web/index.html`).
+- **MapLibre GL JS**, **`@totemui/svelte` (MIT)**, & **CARTO Dark Matter** — open WebGL globe & instrumentation UI.
+- **Citizen Field Guide Photography** — CC-licensed Wikimedia Commons contributors (credited inline in `web/guide/index.html`).
 
 ---
 
-## Contributing & Security
+## Contributing, Community & Security
 
-- Read [CONTRIBUTING.md](CONTRIBUTING.md) before opening a pull request and run `./scripts/verify-local.sh` to validate Rust formatting, strict clippy, unit tests, and ES module syntax.
-- Report security issues privately per [SECURITY.md](SECURITY.md) (`hello@maplore.in`).
+- **Discussions & Launch Logs:** Share flights, SDR setups, and ideas in [GitHub Discussions](https://github.com/maplore/ambar-mesh/discussions).
+- **Starter Issues:** Browse [`good first issue`](https://github.com/maplore/ambar-mesh/labels/good%20first%20issue) and [`help wanted`](https://github.com/maplore/ambar-mesh/labels/help%20wanted) and read [CONTRIBUTING.md](CONTRIBUTING.md).
+- **License:** Open-source under [Apache-2.0](LICENSE) (see [NOTICE](NOTICE)); live open telemetry feeds are CC BY 4.0.
+- **Security:** Report vulnerabilities privately per [SECURITY.md](SECURITY.md) (`hello@maplore.in`).
