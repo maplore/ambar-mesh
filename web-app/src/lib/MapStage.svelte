@@ -27,6 +27,7 @@
     onSelectBalloon: (b: Balloon) => void;
     onSelectSonde: (s: Sonde) => void;
     onHoverCraft?: (altKm: number, kind: "float" | "sonde", errKt: number) => void;
+    onMapInteract?: (action: string) => void;
   }
 
   let {
@@ -48,6 +49,7 @@
     onSelectBalloon,
     onSelectSonde,
     onHoverCraft,
+    onMapInteract,
   }: Props = $props();
 
   let stageEl: HTMLDivElement;
@@ -371,7 +373,9 @@
   }
 
   onMount(() => {
+    const isMobileTouch = typeof window !== "undefined" && window.matchMedia("(max-width: 900px)").matches;
     map = new maplibregl.Map({
+      cooperativeGestures: isMobileTouch,
       container: mapEl,
       style: "https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json",
       center: [sector.lon, sector.lat],
@@ -403,6 +407,8 @@
     map.on("render", drawSectorOverlay);
     map.on("move", drawSectorOverlay);
     map.on("click", handleClick);
+    map.on("dragend", (e) => { if (e.originalEvent) onMapInteract?.("globe_drag"); });
+    map.on("zoomend", (e) => { if (e.originalEvent) onMapInteract?.("globe_zoom"); });
     map.on("mousemove", handleMove);
 
     const ro = new ResizeObserver(() => {
@@ -628,4 +634,21 @@
   .lock-val { color: var(--ink); }
   .muted { color: var(--muted); }
   .sep { color: var(--line); }
+
+  @media (max-width: 900px) {
+    .map-toolbar {
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+      scrollbar-width: none;
+      gap: 6px;
+      padding: 6px 8px;
+    }
+    .map-toolbar::-webkit-scrollbar { display: none; }
+    .tb-group, .tb-right { flex: 0 0 auto; }
+    .seg-btn, .lyr-btn, .proj-btn {
+      min-height: 36px;
+      padding: 0 10px;
+    }
+  }
 </style>
