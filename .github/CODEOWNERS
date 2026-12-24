@@ -1,0 +1,8 @@
+# Default maintainer review routing for maplore/ambar-mesh
+* @lmlbits
+
+/crates/ @lmlbits
+/web-app/ @lmlbits
+/web/ @lmlbits
+/plugins/ @lmlbits
+/.github/ @lmlbits

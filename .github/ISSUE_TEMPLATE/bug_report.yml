@@ -1,0 +1,34 @@
+name: Bug or Telemetry Discrepancy
+description: Report a bug in the Rust ingestor, MCP server, observatory UI, or wind verification numbers.
+title: "[Bug]: "
+labels: ["bug", "triage"]
+body:
+  - type: dropdown
+    id: area
+    attributes:
+      label: Component
+      options:
+        - Observatory UI (ambarmesh.com / web-app)
+        - Rust Ingestor / Archive (ambar-ingest)
+        - Wind Verification / Trajectory Math (ambar-core)
+        - MCP Server (ambar-mcp)
+        - Citizen Field Guide (/guide/)
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: Clear description of the bug or telemetry discrepancy.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce / Callsign & UTC timestamp
+      description: Include balloon callsign, sonde serial, URL, MCP tool args, or UTC timestamp if applicable.
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: "e.g., Chrome 134 / macOS, Rust 1.85 / Linux x86_64, Claude Desktop MCP"

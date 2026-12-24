@@ -1,0 +1,21 @@
+"area:rust-core":
+  - changed-files:
+      - any-glob-to-any-file: ["crates/ambar-core/**", "Cargo.toml", "Cargo.lock"]
+"area:ingestor":
+  - changed-files:
+      - any-glob-to-any-file: ["crates/ambar-ingest/**"]
+"area:mcp":
+  - changed-files:
+      - any-glob-to-any-file: ["crates/ambar-mcp/**", "plugins/ambar-mcp/**", "web/mcp/**"]
+"area:frontend":
+  - changed-files:
+      - any-glob-to-any-file: ["web-app/**", "web/index.html", "web/assets/**", "web/js/**"]
+"area:guide":
+  - changed-files:
+      - any-glob-to-any-file: ["web/guide/**", "web/img/**"]
+"documentation":
+  - changed-files:
+      - any-glob-to-any-file: ["**/*.md", "docs/**"]
+"area:ci":
+  - changed-files:
+      - any-glob-to-any-file: [".github/**", "scripts/**"]

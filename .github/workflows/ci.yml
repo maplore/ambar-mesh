@@ -6,6 +6,13 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 env:
   CARGO_TERM_COLOR: always
 
@@ -28,15 +35,34 @@ jobs:
       - name: Release binaries build
         run: cargo build --release --bin ambar-ingest --bin ambar-mcp
 
-  web:
-    name: Frontend ES modules, MCP manifests & JSON validation
+  web-app:
+    name: Svelte 5 observatory build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
-      - name: Syntax-check all ES modules
+          cache: "npm"
+          cache-dependency-path: web-app/package-lock.json
+      - name: Install dependencies
+        working-directory: web-app
+        run: npm ci --no-audit --no-fund
+      - name: Production Vite build
+        working-directory: web-app
+        run: npm run build
+      - name: Verify compiled GA4 arguments guard
+        run: grep -q "dataLayer.push(arguments)" web-app/dist/assets/index-*.js
+
+  manifests:
+    name: Standalone ES modules & MCP manifests
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Syntax-check standalone ES modules
         run: |
           for f in web/js/*.js; do
             node --input-type=module --check < "$f"
@@ -45,7 +71,15 @@ jobs:
         run: |
           python3 -c '
           import glob, json
-          for p in ["web/site-config.json", "web/.well-known/mcp.json"] + glob.glob("plugins/**/*.json", recursive=True):
+          paths = ["web/site-config.json", "web/.well-known/mcp.json"] + glob.glob("plugins/**/*.json", recursive=True)
+          for p in paths:
               json.load(open(p))
-          print("All JSON manifests valid.")
+          print(f"All {len(paths)} JSON manifests valid.")
           '
+      - name: Verify config-only plugin directory contains zero scripts
+        run: |
+          BAD=$(find plugins/ambar-mcp -type f \( -name "*.sh" -o -name "*.py" -o -name "*.js" -o -name "*.ts" -o -name "*.exe" \))
+          if [ -n "$BAD" ]; then
+            echo "Executable files forbidden in config-only plugins/ambar-mcp: $BAD"
+            exit 1
+          fi

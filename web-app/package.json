@@ -1,11 +1,12 @@
 {
-  "name": "ambar-totem-preview",
+  "name": "ambar-web-app",
   "private": true,
-  "version": "0.2.0-preview",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "build": "vite build"
+    "build": "vite build",
+    "preview": "vite preview"
   },
   "dependencies": {
     "@totemui/svelte": "^0.1.0",

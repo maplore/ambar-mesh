@@ -1,0 +1,12 @@
+name: Citizen Field Guide Contribution
+description: Add verified pico-balloon hardware specs, regional radio/aviation notes, or CC-licensed flight photography to /guide/.
+title: "[Guide]: "
+labels: ["documentation", "area:guide", "triage"]
+body:
+  - type: textarea
+    id: details
+    attributes:
+      label: Proposed addition or correction
+      description: Include hardware weight/power specs, links to primary documentation, or image URL + CC license attribution.
+    validations:
+      required: true

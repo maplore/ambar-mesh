@@ -10,3 +10,6 @@
 *.csv
 *.tmp
 .DS_Store
+
+web-app/dist/
+web-app/node_modules/

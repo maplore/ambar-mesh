@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Community Discussions (Q&A, Show & Tell, Launch Logs)
+    url: https://github.com/maplore/ambar-mesh/discussions
+    about: Share pico-balloon flights, SDR setups, antenna photos, or ask general questions.
+  - name: Security Vulnerability Report
+    url: https://github.com/maplore/ambar-mesh/blob/main/SECURITY.md
+    about: Please report security issues privately to hello@maplore.in rather than opening a public issue.

@@ -1,0 +1,24 @@
+name: New Telemetry Decoder or Forecast Model
+description: Propose a new balloon telemetry protocol (Horus Binary, LoRa APRS, etc.) or NWP wind model (ICON, GEM, ERA5).
+title: "[Telemetry]: "
+labels: ["enhancement", "area:science", "triage"]
+body:
+  - type: input
+    id: source_name
+    attributes:
+      label: Data source / Protocol / NWP model
+      placeholder: "e.g., Horus Binary 4FSK via SondeHub Amateur, or DWD ICON 0.125°"
+    validations:
+      required: true
+  - type: textarea
+    id: specification
+    attributes:
+      label: Public endpoint, license & schema
+      description: Link to public API docs, open data license (must be freely redistributable without API keys), and sample payload.
+    validations:
+      required: true
+  - type: textarea
+    id: verification
+    attributes:
+      label: Scientific caveats & verification plan
+      description: Positional accuracy, altitude sensor reliability, and how it should (or should not) enter headline wind MAE benchmarks.
