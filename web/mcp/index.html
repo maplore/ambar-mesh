@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Ambar Mesh MCP — Live Global Upper-Air & Wind Verification Server</title>
+  <title>Ambar Mesh MCP — Live Global Upper-Air &amp; Wind Verification Server</title>
   <meta name="description" content="Connect Claude, ChatGPT, Grok, Hermes, or Cursor to Ambar Mesh's keyless Streamable HTTP MCP server for live solar pico balloons, radiosondes, HF SDR listeners, 250 hPa jet stream, and ECMWF vs. NOAA GFS wind errors." />
   <meta name="robots" content="index, follow, max-image-preview:large, max-video-preview:-1" id="metaRobots" />
   <link rel="canonical" href="https://ambarmesh.com/mcp/" />
@@ -12,54 +12,62 @@
   <meta property="og:description" content="Keyless Streamable HTTP MCP endpoint serving live solar pico balloons, radiosondes, HF SDR listeners, 250 hPa jet stream, and verified ECMWF vs. GFS wind errors." />
   <meta property="og:url" content="https://ambarmesh.com/mcp/" />
   <meta property="og:image" content="https://ambarmesh.com/og/ambar-og.png" />
+  <link rel="icon" type="image/svg+xml" href="/img/ambar-icon.svg" />
+  <link rel="icon" href="/favicon.ico" sizes="32x32" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet" />
   <style>
-    :root { --bg:#05080F; --panel:#0B1120; --line:rgba(255,255,255,0.09); --ink:#E6ECF5; --muted:#94A3B8; --gold:#F5E3AE; --cyan:#60A5FA; --green:#34D399; }
+    :root { --bg:#05080F; --panel:#0B1120; --line:rgba(255,255,255,0.1); --ink:#E6ECF5; --muted:#94A3B8; --gold:#F5E3AE; --cyan:#60A5FA; --green:#34D399; }
     * { box-sizing:border-box; }
-    body { margin:0; background:radial-gradient(1200px 600px at 50% -10%, rgba(96,165,250,0.12), transparent), var(--bg); color:var(--ink); font-family:"IBM Plex Sans", -apple-system, sans-serif; line-height:1.6; }
+    html, body { margin:0; max-width:100vw; overflow-x:clip; background:radial-gradient(1200px 600px at 50% -10%, rgba(96,165,250,0.12), transparent), var(--bg); color:var(--ink); font-family:"IBM Plex Sans", -apple-system, sans-serif; line-height:1.6; }
     a { color:var(--gold); text-decoration:none; }
     a:hover { text-decoration:underline; }
-    header { position:sticky; top:0; z-index:20; height:52px; padding:0 24px; display:flex; align-items:center; justify-content:space-between; background:rgba(5,8,15,0.88); backdrop-filter:blur(16px); border-bottom:1px solid var(--line); }
-    .brand { display:inline-flex; align-items:center; gap:9px; color:#fff; font-family:"Syne", sans-serif; font-weight:700; letter-spacing:0.14em; font-size:14px; text-transform:uppercase; }
+    header { position:sticky; top:0; z-index:20; min-height:52px; padding:8px 18px; display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; background:rgba(5,8,15,0.92); backdrop-filter:blur(16px); border-bottom:1px solid var(--line); }
+    .brand { display:inline-flex; align-items:center; gap:9px; color:#fff; font-family:"Syne", sans-serif; font-weight:700; letter-spacing:0.14em; font-size:14px; text-transform:uppercase; min-height:36px; }
     .brand-dot { width:8px; height:8px; border-radius:50%; background:var(--gold); box-shadow:0 0 12px var(--gold); }
-    .nav { display:flex; gap:18px; font-size:13px; color:var(--muted); }
-    .nav a { color:var(--muted); }
-    .nav a:hover, .nav a.active { color:#fff; text-decoration:none; }
-    main { max-width:980px; margin:0 auto; padding:48px 24px 80px; }
+    .nav { display:flex; flex-wrap:wrap; gap:8px; font-size:13px; color:var(--muted); align-items:center; }
+    .nav a { color:var(--muted); min-height:36px; display:inline-flex; align-items:center; padding:0 8px; border:1px solid transparent; border-radius:6px; white-space:nowrap; }
+    .nav a:hover, .nav a.active { color:#fff; border-color:var(--line); text-decoration:none; }
+    main { max-width:980px; width:100%; margin:0 auto; padding:36px 18px 72px; }
     .eyebrow { font-size:11px; letter-spacing:0.12em; text-transform:uppercase; color:var(--gold); font-weight:600; }
-    h1 { font-size:36px; line-height:1.15; letter-spacing:-0.02em; margin:10px 0 14px; }
-    .lead { font-size:16px; color:var(--muted); max-width:740px; margin:0 0 28px; }
-    .endpoint-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:14px 18px; border-radius:12px; background:var(--panel); border:1px solid var(--line); margin-bottom:32px; }
-    .endpoint-url { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:14px; color:#fff; }
-    .pill { display:inline-block; font-size:11px; font-weight:600; padding:3px 9px; border-radius:999px; background:rgba(52,211,153,0.12); color:var(--green); border:1px solid rgba(52,211,153,0.3); }
+    h1 { font-size:clamp(26px, 6vw, 38px); line-height:1.15; letter-spacing:-0.02em; margin:10px 0 14px; }
+    h2 { font-size:20px; margin:34px 0 14px; }
+    .lead { font-size:15.5px; color:var(--muted); max-width:740px; margin:0 0 24px; }
+    .endpoint-bar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; padding:14px 16px; border-radius:12px; background:var(--panel); border:1px solid var(--line); margin-bottom:28px; }
+    .endpoint-url { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:14px; color:#fff; word-break:break-all; }
+    .endpoint-actions { display:flex; flex-wrap:wrap; gap:8px; align-items:center; font-size:12.5px; }
+    .pill { display:inline-flex; align-items:center; min-height:32px; font-size:11px; font-weight:600; padding:3px 10px; border-radius:999px; background:rgba(52,211,153,0.12); color:var(--green); border:1px solid rgba(52,211,153,0.3); }
     .tabs { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:12px; }
-    .tab { border:1px solid var(--line); background:transparent; color:var(--muted); font:inherit; font-size:13px; font-weight:500; padding:7px 14px; border-radius:8px; cursor:pointer; }
-    .tab.active { background:rgba(245,227,174,0.12); color:var(--gold); border-color:rgba(245,227,174,0.4); }
-    .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:18px 20px; margin-bottom:36px; }
-    pre { margin:10px 0 0; padding:14px 16px; border-radius:8px; background:#05080F; border:1px solid var(--line); overflow-x:auto; font-size:12.5px; line-height:1.5; color:#dbeafe; }
-    h2 { font-size:21px; letter-spacing:-0.015em; margin:40px 0 14px; }
-    table { width:100%; border-collapse:collapse; background:var(--panel); border:1px solid var(--line); border-radius:12px; overflow:hidden; font-size:13.5px; }
+    .tab, .copy-primary { border:1px solid var(--line); background:transparent; color:var(--muted); font:inherit; font-size:13px; font-weight:500; min-height:38px; padding:7px 14px; border-radius:8px; cursor:pointer; display:inline-flex; align-items:center; justify-content:center; }
+    .tab.active, .copy-primary { background:rgba(245,227,174,0.12); color:var(--gold); border-color:rgba(245,227,174,0.42); }
+    .copy-primary:hover, .tab:hover { border-color:var(--green); color:var(--green); }
+    .panel { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:32px; max-width:100%; overflow:hidden; }
+    .panel-head { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; margin-bottom:10px; }
+    pre { margin:0; padding:14px; border-radius:8px; background:#03060C; border:1px solid var(--line); overflow-x:auto; -webkit-overflow-scrolling:touch; max-width:100%; font-size:12.5px; line-height:1.5; color:#D8E4F8; }
+    code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; }
+    .table-wrap { width:100%; overflow-x:auto; -webkit-overflow-scrolling:touch; border-radius:12px; border:1px solid var(--line); background:var(--panel); margin-bottom:32px; }
+    table { width:100%; min-width:560px; border-collapse:collapse; font-size:13.5px; }
     th, td { text-align:left; padding:12px 14px; border-bottom:1px solid var(--line); vertical-align:top; }
-    th { font-size:11px; text-transform:uppercase; letter-spacing:0.08em; color:var(--muted); background:rgba(255,255,255,0.02); }
+    th { font-size:11px; letter-spacing:0.08em; text-transform:uppercase; color:var(--muted); }
     tr:last-child td { border-bottom:none; }
-    code { font-family:ui-monospace, SFMono-Regular, Menlo, monospace; font-size:12.5px; color:var(--gold); }
-    footer { margin-top:56px; padding-top:24px; border-top:1px solid var(--line); display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px; font-size:12.5px; color:var(--muted); }
+    .prompt-list { display:grid; gap:10px; }
+    .prompt-item { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:10px; padding:12px 14px; border-radius:10px; background:var(--panel); border:1px solid var(--line); font-size:13.5px; }
+    .prompt-item span { flex:1 1 240px; }
+    footer { margin-top:52px; padding-top:20px; border-top:1px solid var(--line); display:flex; flex-wrap:wrap; justify-content:space-between; gap:12px; font-size:13px; color:var(--muted); }
   </style>
-  <link rel="icon" type="image/svg+xml" href="/img/ambar-icon.svg" />
-  <link rel="icon" href="/favicon.ico" sizes="32x32" />
 </head>
 <body>
   <header>
-    <a class="brand" href="/"><span class="brand-dot"></span><span>Ambar</span></a>
-    <nav class="nav">
+    <a class="brand" href="/"><span class="brand-dot"></span>AMBAR</a>
+    <nav class="nav" aria-label="MCP navigation">
       <a href="/">Live Globe</a>
-      <a href="/#atmosphere">Altitude Lab</a>
-      <a href="/#scope">Field Guide</a>
+      <a href="/guide/" data-funnel="guide_click">Field Guide</a>
       <a href="/mcp/" class="active">MCP Server</a>
+      <a href="https://github.com/maplore/ambar-mesh" target="_blank" rel="noopener" data-funnel="github_click">GitHub ↗</a>
     </nav>
   </header>
+
   <main>
     <div class="eyebrow">Model Context Protocol · Streamable HTTP</div>
     <h1>Connect AI agents to Earth's 10–35 km sky</h1>
@@ -67,91 +75,143 @@
 
     <div class="endpoint-bar">
       <div>
-        <div style="font-size:11px;color:var(--muted);text-transform:uppercase;letter-spacing:0.08em;">Endpoint URL (POST JSON-RPC 2.0)</div>
-        <div class="endpoint-url">https://ambarmesh.com/mcp</div>
+        <div style="font-size:11px;color:var(--muted);letter-spacing:0.08em;text-transform:uppercase;">Endpoint URL (POST JSON-RPC 2.0)</div>
+        <div class="endpoint-url" id="endpointText">https://ambarmesh.com/mcp</div>
       </div>
-      <div style="display:flex;gap:8px;align-items:center;">
+      <div class="endpoint-actions">
+        <button type="button" class="copy-primary" id="copyEndpointBtn">Copy URL</button>
         <span class="pill">Keyless · Read-Only</span>
-        <a href="/mcp/server-card" style="font-size:12.5px;">server-card ↗</a>
-        <a href="/.well-known/mcp.json" style="font-size:12.5px;">.well-known/mcp.json ↗</a>
+        <a href="/mcp/server-card" target="_blank" rel="noopener">server-card ↗</a>
+        <a href="/.well-known/mcp.json" target="_blank" rel="noopener">mcp.json ↗</a>
       </div>
     </div>
 
+    <h2>Quick Connect</h2>
     <div class="tabs" role="tablist">
-      <button class="tab active" data-tab="claude">Claude</button>
-      <button class="tab" data-tab="chatgpt">ChatGPT / Codex</button>
-      <button class="tab" data-tab="grok">Grok</button>
-      <button class="tab" data-tab="hermes">Hermes</button>
-      <button class="tab" data-tab="curl">Cursor / curl</button>
+      <button type="button" class="tab active" data-tab="claude">Claude</button>
+      <button type="button" class="tab" data-tab="chatgpt">ChatGPT / Codex</button>
+      <button type="button" class="tab" data-tab="grok">Grok</button>
+      <button type="button" class="tab" data-tab="hermes">Hermes</button>
+      <button type="button" class="tab" data-tab="curl">Cursor / curl</button>
     </div>
-
     <div class="panel" id="tabBody"></div>
 
-    <h2>Available Tools (7 Read-Only)</h2>
-    <table>
-      <thead><tr><th>Tool</th><th>Purpose</th><th>Key Parameters</th></tr></thead>
-      <tbody>
-        <tr><td><code>get_observatory_status</code></td><td>Live active fleet counts, global ECMWF IFS vs. NOAA GFS MAE/RMSE scoreboard, 250 hPa peak jet speed, archive coverage, and data freshness.</td><td><code>{}</code></td></tr>
-        <tr><td><code>search_balloons</code></td><td>Search active solar pico balloons by callsign, hardware, mission lens, zone, altitude, or forecast error. Empty <code>{}</code> returns top 10 live flights.</td><td><code>query</code>, <code>mission</code>, <code>zone</code>, <code>min_alt_m</code>, <code>min_err_kt</code>, <code>limit</code></td></tr>
-        <tr><td><code>get_balloon_detail</code></td><td>Live telemetry, barometric pressure (hPa), ECMWF/GFS errors, 48h RK2 forward endpoint, top HF listeners, and recent SQLite history for a callsign.</td><td><code>callsign</code> (required), <code>history_limit</code></td></tr>
-        <tr><td><code>search_radiosondes</code></td><td>Query active 24h operational weather balloons (Vaisala RS41, Meteomodem M20, iMet-4, Meisei, Changwang) climbing to 35 km.</td><td><code>query</code>, <code>zone</code>, <code>manufacturer</code>, <code>phase</code>, <code>min_alt_m</code>, <code>limit</code></td></tr>
-        <tr><td><code>get_wind_verification_history</code></td><td>Query embedded SQLite WAL archive for hourly ECMWF IFS vs. NOAA GFS MAE/bias curves (up to 168h) and 7-day regional corridor rankings.</td><td><code>hours</code>, <code>zone</code>, <code>sparse_only</code></td></tr>
-        <tr><td><code>get_hf_listeners</code></td><td>Query ~1,900 volunteer wideband HF SDR receivers (Web-888, KiwiSDR, wsprdaemon) by callsign, zone, HF band, or max skywave range.</td><td><code>query</code>, <code>zone</code>, <code>band</code>, <code>min_dist_km</code>, <code>limit</code></td></tr>
-        <tr><td><code>get_jet_stream_point</code></td><td>Bilinearly interpolate the live global 250 hPa (~10.4 km) ECMWF IFS jet stream vector (<code>u</code>, <code>v</code>, knots, bearing) at any latitude and longitude.</td><td><code>lat</code>, <code>lon</code> (required)</td></tr>
-      </tbody>
-    </table>
+    <h2>7 Live Read-Only Tools</h2>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>Tool</th><th>Returns</th></tr></thead>
+        <tbody>
+          <tr><td><code>get_observatory_status</code></td><td>Live fleet counts, data freshness age, SQLite archive totals, and global ECMWF vs. GFS MAE/RMSE scorecard.</td></tr>
+          <tr><td><code>search_balloons</code></td><td>Filter active solar pico balloons by region, callsign, altitude band, solar daylight state, or ECMWF wind divergence.</td></tr>
+          <tr><td><code>get_balloon_detail</code></td><td>Full flight scorecard, telemetry history, 48-hour RK2 drift forecast, and hearing HF SDR stations for one balloon.</td></tr>
+          <tr><td><code>search_radiosondes</code></td><td>Filter 24-hour operational weather radiosondes (Vaisala RS41, Meteomodem M20, iMet-4, Meisei, Changwang) by region or model.</td></tr>
+          <tr><td><code>get_hf_listeners</code></td><td>Volunteer wideband HF SDR receivers (Web-888, KiwiSDR, UberSDR) by band (20m/15m/10m) or longest skywave decode.</td></tr>
+          <tr><td><code>get_jet_stream_point</code></td><td>Bilinear interpolation of the live global 250 hPa ECMWF IFS jet stream (speed kt, bearing, u/v) at any lat/lon.</td></tr>
+          <tr><td><code>get_wind_verification_history</code></td><td>Multi-day SQLite WAL hourly ECMWF vs. GFS verification series and 12-corridor remote-sky error rankings.</td></tr>
+        </tbody>
+      </table>
+    </div>
 
-    <h2>Start Exploring — Onboarding Prompts</h2>
-    <p style="font-size:14px;color:var(--muted);margin:-6px 0 14px;">New to Ambar Mesh? Paste any starter question into Claude, ChatGPT, Grok, or Hermes — or pick one of the 5 built-in MCP Prompts (<code>welcome_briefing</code>, <code>wind_forecast_audit</code>, <code>track_solar_floats</code>, <code>jet_stream_check</code>, <code>remote_corridor_blindspots</code>) directly from your client.</p>
-    <div class="panel" style="display:grid;gap:10px;" id="promptCards">
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;border-radius:8px;background:#05080F;border:1px solid var(--line);">
-        <div><div style="font-size:11px;color:var(--gold);text-transform:uppercase;letter-spacing:0.08em;">Welcome Briefing · Start Here</div><div style="font-size:13.5px;color:#fff;">Give me a live briefing of Earth's 10–35 km sky on Ambar Mesh and suggest 5 questions I can ask next.</div></div>
-        <button class="tab copy-btn" data-copy="Give me a live briefing of Earth's 10–35 km sky on Ambar Mesh and suggest 5 questions I can ask next.">Copy</button>
+    <h2>Starter Prompts to Try First</h2>
+    <div class="prompt-list">
+      <div class="prompt-item">
+        <span>"Give me a live briefing of Earth's 10–35 km sky on Ambar Mesh and suggest 5 questions I can ask next."</span>
+        <button type="button" class="tab copy-btn" data-copy="Give me a live briefing of Earth's 10–35 km sky on Ambar Mesh and suggest 5 questions I can ask next.">Copy</button>
       </div>
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;border-radius:8px;background:#05080F;border:1px solid var(--line);">
-        <div><div style="font-size:11px;color:var(--cyan);text-transform:uppercase;letter-spacing:0.08em;">Wind Forecast Audit</div><div style="font-size:13.5px;color:#fff;">Find active solar pico balloons showing more than 15 knots of ECMWF wind divergence right now.</div></div>
-        <button class="tab copy-btn" data-copy="Find active solar pico balloons showing more than 15 knots of ECMWF wind divergence right now.">Copy</button>
+      <div class="prompt-item">
+        <span>"Find active solar pico balloons showing more than 15 knots of ECMWF wind divergence right now."</span>
+        <button type="button" class="tab copy-btn" data-copy="Find active solar pico balloons showing more than 15 knots of ECMWF wind divergence right now.">Copy</button>
       </div>
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;border-radius:8px;background:#05080F;border:1px solid var(--line);">
-        <div><div style="font-size:11px;color:var(--cyan);text-transform:uppercase;letter-spacing:0.08em;">250 hPa Jet Stream</div><div style="font-size:13.5px;color:#fff;">How fast is the 250 hPa jet stream over New Delhi (28.61°N, 77.21°E) right now?</div></div>
-        <button class="tab copy-btn" data-copy="How fast is the 250 hPa jet stream over New Delhi (28.61°N, 77.21°E) right now?">Copy</button>
+      <div class="prompt-item">
+        <span>"How fast is the 250 hPa jet stream over New Delhi (28.61°N, 77.21°E) right now?"</span>
+        <button type="button" class="tab copy-btn" data-copy="How fast is the 250 hPa jet stream over New Delhi (28.61°N, 77.21°E) right now?">Copy</button>
       </div>
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;border-radius:8px;background:#05080F;border:1px solid var(--line);">
-        <div><div style="font-size:11px;color:var(--cyan);text-transform:uppercase;letter-spacing:0.08em;">7-Day Archive &amp; Blind Spots</div><div style="font-size:13.5px;color:#fff;">Show the 7-day ECMWF vs. GFS upper-air wind error ranking across data-sparse remote corridors.</div></div>
-        <button class="tab copy-btn" data-copy="Show the 7-day ECMWF vs. GFS upper-air wind error ranking across data-sparse remote corridors.">Copy</button>
+      <div class="prompt-item">
+        <span>"Show the 7-day ECMWF vs. GFS upper-air wind error ranking across data-sparse remote corridors."</span>
+        <button type="button" class="tab copy-btn" data-copy="Show the 7-day ECMWF vs. GFS upper-air wind error ranking across data-sparse remote corridors.">Copy</button>
       </div>
-      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 12px;border-radius:8px;background:#05080F;border:1px solid var(--line);">
-        <div><div style="font-size:11px;color:var(--cyan);text-transform:uppercase;letter-spacing:0.08em;">Global HF SDR Mesh</div><div style="font-size:13.5px;color:#fff;">Which volunteer HF SDR stations are decoding the furthest stratospheric WSPR signals on 20m?</div></div>
-        <button class="tab copy-btn" data-copy="Which volunteer HF SDR stations are decoding the furthest stratospheric WSPR signals on 20m?">Copy</button>
+      <div class="prompt-item">
+        <span>"Which volunteer HF SDR stations are decoding the furthest stratospheric WSPR signals on 20m?"</span>
+        <button type="button" class="tab copy-btn" data-copy="Which volunteer HF SDR stations are decoding the furthest stratospheric WSPR signals on 20m?">Copy</button>
       </div>
     </div>
 
     <footer>
-      <span>Ambar Mesh · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · <a href="/llms.txt">llms.txt</a></span>
-      <span>Contact: <a href="mailto:hello@maplore.in">hello@maplore.in</a></span>
+      <span>Ambar Mesh · <a href="/guide/" data-funnel="guide_click">Field Guide</a> · <a href="https://github.com/maplore/ambar-mcp" target="_blank" rel="noopener" data-funnel="github_click">Plugin Repo</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · <a href="/llms.txt">llms.txt</a></span>
+      <span>Research / Grant Contact: <a href="mailto:hello@maplore.in?subject=Ambar%20Mesh%20—%20MCP%20%2F%20Institutional%20Inquiry" data-funnel="contact_click">hello@maplore.in</a></span>
     </footer>
   </main>
-  <script>
-    const SNIPPETS = {
-      claude: `<div style="font-size:13.5px;color:var(--muted);">Add as a Custom Connector in Claude Web/Desktop (<strong>Settings → Connectors → Add custom connector</strong>) or Claude Code CLI:</div><pre>claude mcp add --transport http ambar https://ambarmesh.com/mcp</pre>`,
-      chatgpt: `<div style="font-size:13.5px;color:var(--muted);">Connect in ChatGPT / Codex via Streamable HTTP MCP (no authentication required):</div><pre>{\n  "mcpServers": {\n    "ambar": {\n      "type": "streamable-http",\n      "url": "https://ambarmesh.com/mcp"\n    }\n  }\n}</pre>`,
-      grok: `<div style="font-size:13.5px;color:var(--muted);">Connect in xAI Grok Build / Grok CLI via the Ambar MCP endpoint:</div><pre>grok mcp add ambar --transport http https://ambarmesh.com/mcp</pre>`,
-      hermes: `<div style="font-size:13.5px;color:var(--muted);">Install via NousResearch Hermes Agent MCP CLI:</div><pre>hermes mcp add ambar --url https://ambarmesh.com/mcp</pre>`,
-      curl: `<div style="font-size:13.5px;color:var(--muted);">Cursor / generic MCP clients or direct JSON-RPC 2.0 test:</div><pre>curl -sS -X POST https://ambarmesh.com/mcp \\\n  -H "Content-Type: application/json" \\\n  -d '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"get_observatory_status","arguments":{}}}'</pre>`
-    };
-    const body = document.getElementById('tabBody');
-    function show(k) {
-      body.innerHTML = SNIPPETS[k];
-      document.querySelectorAll('.tab').forEach(b => b.classList.toggle('active', b.dataset.tab === k));
-    }
-    document.querySelectorAll('.tab').forEach(b => b.addEventListener('click', () => show(b.dataset.tab)));
-    show('claude');
-    document.querySelectorAll('.copy-btn').forEach(b => b.addEventListener('click', async () => { try { await navigator.clipboard.writeText(b.dataset.copy); const orig = b.textContent; b.textContent = 'Copied'; setTimeout(() => b.textContent = orig, 1400); } catch (_) {} }));
-  </script>
 
   <script type="module">
-    import { initAnalytics } from "/js/analytics.js";
+    import { initAnalytics, trackEvent } from "/js/analytics.js";
     initAnalytics();
+
+    const SNIPPETS = {
+      claude: {
+        desc: "Add as a Custom Connector in Claude Web/Desktop (<strong>Settings → Connectors → Add custom connector</strong>) or Claude Code CLI:",
+        code: "claude mcp add --transport http ambar https://ambarmesh.com/mcp"
+      },
+      chatgpt: {
+        desc: "Connect in ChatGPT / Codex via Streamable HTTP MCP (no authentication required):",
+        code: "{\n  \"mcpServers\": {\n    \"ambar\": {\n      \"type\": \"streamable-http\",\n      \"url\": \"https://ambarmesh.com/mcp\"\n    }\n  }\n}"
+      },
+      grok: {
+        desc: "Connect in xAI Grok Build / Grok CLI via the Ambar MCP endpoint:",
+        code: "grok mcp add ambar --transport http https://ambarmesh.com/mcp"
+      },
+      hermes: {
+        desc: "Install via NousResearch Hermes Agent MCP CLI:",
+        code: "hermes mcp add ambar --url https://ambarmesh.com/mcp"
+      },
+      curl: {
+        desc: "Cursor / generic MCP clients or direct JSON-RPC 2.0 test:",
+        code: "curl -sS -X POST https://ambarmesh.com/mcp \\\n  -H \"Content-Type: application/json\" \\\n  -d '{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/call\",\"params\":{\"name\":\"get_observatory_status\",\"arguments\":{}}}'"
+      }
+    };
+
+    const body = document.getElementById("tabBody");
+    let currentTab = "claude";
+
+    async function copyText(text, btn) {
+      try {
+        await navigator.clipboard.writeText(text);
+        const orig = btn.textContent;
+        btn.textContent = "Copied ✓";
+        setTimeout(() => (btn.textContent = orig), 1500);
+      } catch (_) {}
+    }
+
+    function show(k, fromUser = false) {
+      currentTab = k;
+      const item = SNIPPETS[k];
+      body.innerHTML = `<div class="panel-head"><div style="font-size:13.5px;color:var(--muted);flex:1 1 220px;">${item.desc}</div><button type="button" class="copy-primary" id="copySnippetBtn">Copy Snippet</button></div><pre><code></code></pre>`;
+      body.querySelector("code").textContent = item.code;
+      body.querySelector("#copySnippetBtn").addEventListener("click", (ev) => {
+        copyText(item.code, ev.currentTarget);
+        trackEvent("mcp_copy_snippet", { client: currentTab });
+      });
+      document.querySelectorAll(".tabs .tab").forEach((b) => b.classList.toggle("active", b.dataset.tab === k));
+      if (fromUser) trackEvent("mcp_tab", { client: k });
+    }
+
+    document.querySelectorAll(".tabs .tab").forEach((b) => b.addEventListener("click", () => show(b.dataset.tab, true)));
+    show("claude", false);
+
+    document.getElementById("copyEndpointBtn").addEventListener("click", (ev) => {
+      copyText("https://ambarmesh.com/mcp", ev.currentTarget);
+      trackEvent("mcp_copy_endpoint", { client: currentTab });
+    });
+
+    document.querySelectorAll(".copy-btn").forEach((b, idx) => b.addEventListener("click", () => {
+      copyText(b.dataset.copy, b);
+      trackEvent("mcp_copy_prompt", { prompt_idx: idx + 1 });
+    }));
+
+    document.addEventListener("click", (e) => {
+      const a = e.target && e.target.closest ? e.target.closest("a[data-funnel]") : null;
+      if (!a) return;
+      trackEvent(a.getAttribute("data-funnel"), { loc: "mcp" });
+    });
   </script>
 </body>
 </html>

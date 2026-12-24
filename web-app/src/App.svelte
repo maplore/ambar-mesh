@@ -17,7 +17,7 @@
   } from "@totemui/svelte";
   import MapStage from "./lib/MapStage.svelte";
   import { createStratosphereAudio } from "./lib/audio";
-  import { initAnalytics, trackEvent } from "./lib/analytics";
+  import { initAnalytics, trackEvent, trackFirstInteraction } from "./lib/analytics";
   import { getInitialLocalSector, resolveVisitorIpSector } from "./lib/geo";
   import RfSpectrum from "./lib/RfSpectrum.svelte";
   import type {
@@ -75,6 +75,7 @@
 
   function toggleAudio() {
     audioOn = audio.toggle();
+    trackFirstInteraction("audio_toggle");
     trackEvent("audio_toggle", { enabled: audioOn });
     if (audioOn) {
       audio.setGain(audioGain);
@@ -90,6 +91,7 @@
 
   function switchTab(tab: ViewTab) {
     activeTab = tab;
+    trackFirstInteraction("view_tab");
     trackEvent("view_tab", { tab });
     audio.clickTick(tab === "SECTOR" ? 580 : tab === "RF" ? 720 : 480);
     audio.setRfMode(tab === "RF", rfBandMhz);
@@ -124,6 +126,8 @@
     if (fly) {
       flyVersion++;
       audio.ping((b.alt_m || 12000) / 1000, "float", b.models?.err_ecmwf_vec_kt ?? 0);
+      trackFirstInteraction("craft_select");
+      trackEvent("craft_select", { kind: "float", id: b.callsign || "unknown" });
     }
     const seq = ++trackReqSeq;
     if (b.track_file) {
@@ -148,6 +152,8 @@
     if (fly) {
       flyVersion++;
       audio.ping((s.alt_m || 15000) / 1000, "sonde", s.models?.err_ecmwf_vec_kt ?? 0);
+      trackFirstInteraction("craft_select");
+      trackEvent("craft_select", { kind: "sonde", id: s.serial || "unknown" });
     }
   }
 
@@ -369,8 +375,9 @@
     <button type="button" class={["fps-btn", stillMode && "still"]} onclick={() => { stillMode = !stillMode; audio.clickTick(520); }}>
       {stillMode ? "STILL" : "15 FPS"}
     </button>
-    <a class="live-link" href="/guide/">GUIDE</a>
-    <a class="live-link" href="/mcp/">MCP</a>
+    <a class="live-link" href="/guide/" onclick={() => trackEvent("guide_click", { loc: "masthead" })}>GUIDE</a>
+    <a class="live-link" href="/mcp/" onclick={() => trackEvent("mcp_click", { loc: "masthead" })}>MCP</a>
+    <a class="live-link gh-link" href="https://github.com/maplore/ambar-mesh" target="_blank" rel="noopener" onclick={() => trackEvent("github_click", { loc: "masthead" })}>GH</a>
   </div>
 </header>
 
@@ -481,6 +488,22 @@
             </div>
           </div>
         </Panel>
+              <Panel title="PARTICIPATE" class="tt-panel-full">
+          <div class="action-links">
+            <a class="act-btn" href="/guide/" onclick={() => trackEvent("guide_click", { loc: "panel" })}>
+              <span>DIY FEEDER / BALLOON GUIDE</span><span class="c-mint">↗</span>
+            </a>
+            <a class="act-btn" href="/mcp/" onclick={() => trackEvent("mcp_click", { loc: "panel" })}>
+              <span>CONNECT AI AGENT (MCP)</span><span class="c-blue">↗</span>
+            </a>
+            <a class="act-btn" href="https://github.com/maplore/ambar-mesh" target="_blank" rel="noopener" onclick={() => trackEvent("github_click", { loc: "panel" })}>
+              <span>OPEN SOURCE / STAR GITHUB</span><span class="muted">↗</span>
+            </a>
+            <a class="act-btn" href="mailto:hello@maplore.in?subject=Ambar%20Mesh%20—%20Institutional%20%2F%20Feeder%20Inquiry" onclick={() => trackEvent("contact_click", { loc: "panel" })}>
+              <span>RESEARCH / GRANT INQUIRY</span><span class="muted">✉</span>
+            </a>
+          </div>
+        </Panel>
       </aside>
 
       <!-- Center Stage (stays mounted permanently — zero WebGL reload flash!) -->
@@ -500,7 +523,8 @@
           {stillMode}
           {flyVersion}
           active={activeTab === "SECTOR"}
-          onSelectSector={(s) => { activeSectorId = s.id; audio.clickTick(660); }}
+          onSelectSector={(s) => { activeSectorId = s.id; audio.clickTick(660); trackFirstInteraction("sector_jump"); trackEvent("sector_jump", { sector: s.code }); }}
+          onMapInteract={(act) => trackFirstInteraction(act)}
           onSelectBalloon={(b) => selectBalloon(b, true)}
           onSelectSonde={(s) => selectSonde(s, true)}
           onHoverCraft={(altKm, kind, errKt) => audio.ping(altKm, kind, errKt)}
@@ -1471,6 +1495,72 @@
     .mast-right {
       width: 100%;
       justify-content: space-between;
+    }
+  }
+
+  .action-links {
+    display: flex;
+    flex-direction: column;
+    gap: 5px;
+    padding: 2px 0;
+  }
+  .act-btn {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 7px 9px;
+    min-height: 32px;
+    border: 1px solid var(--line-dim);
+    background: var(--bg);
+    color: var(--ink);
+    text-decoration: none;
+    font-size: 10.5px;
+    letter-spacing: 0.06em;
+  }
+  .act-btn:hover {
+    border-color: var(--green);
+    color: var(--green);
+  }
+  @media (max-width: 900px) {
+    .nav-tab {
+      min-height: 38px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .live-link,
+    .snd-btn,
+    .fps-btn {
+      min-height: 36px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 0 9px;
+    }
+    .act-btn {
+      min-height: 40px;
+      padding: 8px 10px;
+      font-size: 11px;
+    }
+    .mast-right {
+      flex-wrap: wrap;
+      gap: 6px;
+      justify-content: flex-start;
+    }
+  }
+  @media (max-width: 640px) {
+    .om-group,
+    .fps-btn {
+      display: none;
+    }
+    .mast-right {
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 4px;
+    }
+    .col-center {
+      height: 52dvh;
+      min-height: 350px;
     }
   }
 </style>

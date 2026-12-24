@@ -70,6 +70,79 @@
       max-width: 100%;
       height: auto;
     }
+
+    html, body {
+      overflow-x: clip !important;
+      max-width: 100vw;
+    }
+    .guide-topbar {
+      height: auto !important;
+      min-height: 46px;
+      flex-wrap: wrap;
+      gap: 8px;
+      padding: 8px 14px !important;
+    }
+    .guide-topbar .nav-links {
+      flex-wrap: wrap;
+      gap: 6px !important;
+    }
+    .guide-topbar .nav-links a {
+      min-height: 36px;
+      display: inline-flex;
+      align-items: center;
+      white-space: nowrap;
+      padding: 4px 10px;
+    }
+    .guide-shell {
+      overflow-x: clip;
+      box-sizing: border-box;
+      width: 100%;
+    }
+    .guide-shell .gd-hero-media,
+    .guide-shell .hw-table-wrap {
+      max-width: 100%;
+      overflow-x: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .guide-cta-band {
+      margin-top: 48px;
+      padding: 24px 20px;
+      border: 1px solid #3c3c44;
+      background: #101015;
+    }
+    .guide-cta-band h2 {
+      margin: 0 0 8px;
+      font-size: 20px;
+      color: #ecebe6;
+    }
+    .guide-cta-band p {
+      margin: 0 0 18px;
+      color: #a6a6b0;
+      font-size: 14px;
+    }
+    .guide-cta-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+      gap: 10px;
+    }
+    .guide-cta-btn {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      min-height: 44px;
+      padding: 10px 14px;
+      border: 1px solid #3c3c44;
+      background: #07070a;
+      color: #ecebe6 !important;
+      text-decoration: none;
+      font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+      font-size: 12px;
+      letter-spacing: 0.05em;
+    }
+    .guide-cta-btn:hover { border-color: #3ee0a8; color: #3ee0a8 !important; }
+    @media (max-width: 640px) {
+      .guide-shell { padding: 20px 14px 64px !important; }
+    }
   </style>
 </head>
 <body>
@@ -335,10 +408,43 @@
 
     </article>
   
+  
+    <section class="guide-cta-band" aria-label="Participate in Ambar Mesh">
+      <h2>Join the Open Upper-Air Network</h2>
+      <p>Start decoding 403 MHz radiosondes or 20 mW WSPR pico balloons from your balcony, connect an AI agent to live 10–35 km telemetry, or reach out for university launch &amp; institutional partnerships.</p>
+      <div class="guide-cta-grid">
+        <a class="guide-cta-btn" data-funnel="github_click" href="https://github.com/maplore/ambar-mesh" target="_blank" rel="noopener"><span>STAR / CONTRIBUTE ON GITHUB</span><span>↗</span></a>
+        <a class="guide-cta-btn" data-funnel="mcp_click" href="/mcp/"><span>CONNECT AI AGENT (MCP)</span><span>↗</span></a>
+        <a class="guide-cta-btn" data-funnel="methodology_click" href="https://github.com/maplore/ambar-mesh/blob/main/METHODOLOGY.md" target="_blank" rel="noopener"><span>VERIFICATION METHODOLOGY</span><span>↗</span></a>
+        <a class="guide-cta-btn" data-funnel="contact_click" href="mailto:hello@maplore.in?subject=Ambar%20Mesh%20—%20Feeder%20%2F%20Institutional%20Inquiry"><span>INSTITUTIONAL / GRANT INQUIRY</span><span>✉</span></a>
+      </div>
+    </section>
   </main>
   <script type="module">
-    import { initAnalytics } from "/js/analytics.js";
+    import { initAnalytics, trackEvent } from "/js/analytics.js";
     initAnalytics();
+    let scrolled50 = false;
+    window.addEventListener("scroll", () => {
+      if (scrolled50) return;
+      const denom = Math.max(1, document.documentElement.scrollHeight - window.innerHeight);
+      if (window.scrollY / denom >= 0.5) {
+        scrolled50 = true;
+        trackEvent("guide_scroll_50", { page: "/guide/" });
+      }
+    }, { passive: true });
+    document.addEventListener("click", (e) => {
+      const a = e.target && e.target.closest ? e.target.closest("a[href]") : null;
+      if (!a) return;
+      const href = a.getAttribute("href") || "";
+      const explicit = a.getAttribute("data-funnel");
+      if (explicit) { trackEvent(explicit, { loc: "guide", target: href.slice(0, 64) }); return; }
+      if (href.includes("github.com/maplore/ambar-mesh")) trackEvent("github_click", { loc: "guide" });
+      else if (href.startsWith("/mcp")) trackEvent("mcp_click", { loc: "guide" });
+      else if (href.startsWith("mailto:")) trackEvent("contact_click", { loc: "guide" });
+      else if (/radiosonde_auto_rx|rdz_ttgo_sonde|sondehub|wspr\.live|traquito|qrp-labs|wsprdaemon|stratolink/i.test(href)) {
+        trackEvent("guide_feeder_outbound", { target: href.replace(/^https?:\/\//, "").slice(0, 64) });
+      }
+    });
   </script>
 </body>
 </html>
