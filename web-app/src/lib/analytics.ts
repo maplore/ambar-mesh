@@ -2,7 +2,7 @@ let gaReady = false;
 
 export async function initAnalytics(): Promise<void> {
   try {
-    const res = await fetch("./site-config.json", { cache: "no-cache" });
+    const res = await fetch("/site-config.json", { cache: "no-cache" });
     if (!res.ok) return;
     const cfg = await res.json();
     if (!cfg || cfg.private_preview || !cfg.ga4_measurement_id) return;
@@ -15,8 +15,10 @@ export async function initAnalytics(): Promise<void> {
 
     const w = window as unknown as { dataLayer?: unknown[]; gtag?: (...args: unknown[]) => void };
     w.dataLayer = w.dataLayer || [];
-    w.gtag = function gtag(...args: unknown[]) {
-      w.dataLayer!.push(args);
+    w.gtag = function gtag() {
+      // gtag.js strictly checks [object Arguments]; pushing a rest-param Array is silently ignored!
+      // eslint-disable-next-line prefer-rest-params
+      w.dataLayer!.push(arguments);
     };
     w.gtag("js", new Date());
     w.gtag("config", id, { anonymize_ip: true, send_page_view: true });

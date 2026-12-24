@@ -148,5 +148,10 @@
     show('claude');
     document.querySelectorAll('.copy-btn').forEach(b => b.addEventListener('click', async () => { try { await navigator.clipboard.writeText(b.dataset.copy); const orig = b.textContent; b.textContent = 'Copied'; setTimeout(() => b.textContent = orig, 1400); } catch (_) {} }));
   </script>
+
+  <script type="module">
+    import { initAnalytics } from "/js/analytics.js";
+    initAnalytics();
+  </script>
 </body>
 </html>
