@@ -1,6 +1,6 @@
 [package]
 name = "ambar-core"
-description = "Pure-Rust upper-air telemetry ingestion (WSPR Live, SondeHub), ECMWF/GFS vertical wind verification, RK2 float advection, and embedded SQLite WAL time-series archive."
+description = "Pure-Rust upper-air telemetry ingestion (WSPR Live, SondeHub), native 0.25° ECMWF/GFS GRIB2 vertical wind verification, RK2 float advection, and embedded SQLite WAL time-series archive."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -12,6 +12,7 @@ categories = ["science", "aerospace", "command-line-utilities"]
 
 [dependencies]
 chrono.workspace = true
+grib.workspace = true
 reqwest.workspace = true
 rusqlite.workspace = true
 serde.workspace = true

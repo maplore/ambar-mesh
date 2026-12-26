@@ -7,8 +7,9 @@ use thiserror::Error;
 use tracing::warn;
 
 use crate::geo::{
-    drift_wind, haversine_km, latlon_to_maidenhead, planetary_zone, round1, round2, round4,
-    sanitize_id, MS_TO_KT,
+    haversine_km, is_physically_reachable, latlon_to_maidenhead, maidenhead_to_latlon,
+    planetary_zone, round1, round2, round4, sanitize_id, track_to_uv, uv_to_wind, wrap_lon,
+    MAX_PHYSICAL_SPEED_MS, MS_TO_KT,
 };
 use crate::model::{ModelComparison, SondeSummary, SoundingLevel, TrackPoint, UploaderHit};
 
@@ -161,6 +162,9 @@ pub fn base_callsign(call: &str) -> String {
     call.split('-')
         .next()
         .unwrap_or(call)
+        .split('#')
+        .next()
+        .unwrap_or(call)
         .trim()
         .to_ascii_uppercase()
 }
@@ -191,36 +195,282 @@ pub fn downsample_points(pts: Vec<TrackPoint>, max_len: usize) -> Vec<TrackPoint
     out
 }
 
-pub fn enrich_track_drift(pts: &mut [TrackPoint]) {
-    for i in 1..pts.len() {
-        let mut chosen: Option<(f64, f64)> = None;
-        let mut fallback: Option<(f64, f64)> = None;
-        for back in 1..=i.min(20) {
-            let prev = &pts[i - back];
-            let curr = &pts[i];
-            let dt = curr.ts - prev.ts;
-            if dt < 120 {
+/// Partition interleaved observations sharing one callsign into physically reachable
+/// kinematic tracks (`<= 250 kt` + `grid_grace_km`), preventing multi-balloon callsigns
+/// from being merged into impossible teleporting tracks.
+pub fn split_kinematic_tracks(
+    mut pts: Vec<TrackPoint>,
+    grid_grace_km: f64,
+) -> Vec<Vec<TrackPoint>> {
+    if pts.is_empty() {
+        return Vec::new();
+    }
+    pts.sort_by_key(|p| p.ts);
+    let mut tracks: Vec<Vec<TrackPoint>> = Vec::new();
+
+    for pt in pts {
+        let mut best_idx: Option<usize> = None;
+        let mut best_dist = f64::INFINITY;
+
+        for (idx, tr) in tracks.iter().enumerate() {
+            let last = tr.last().unwrap();
+            if pt.ts < last.ts {
                 continue;
             }
-            if let Some((spd_ms, hdg)) =
-                drift_wind(prev.lat, prev.lon, prev.ts, curr.lat, curr.lon, curr.ts)
+            if !is_physically_reachable(
+                last.lat,
+                last.lon,
+                last.ts,
+                pt.lat,
+                pt.lon,
+                pt.ts,
+                grid_grace_km,
+            ) {
+                continue;
+            }
+            let d = haversine_km(last.lat, last.lon, pt.lat, pt.lon);
+            if d < best_dist {
+                best_dist = d;
+                best_idx = Some(idx);
+            }
+        }
+
+        if let Some(idx) = best_idx {
+            let tr = &mut tracks[idx];
+            let last = tr.last_mut().unwrap();
+            if pt.ts - last.ts < 60 && best_dist <= grid_grace_km {
+                // Merge duplicate reception within 60 seconds on the same craft
+                let prev_temp = last.temp_c;
+                let prev_obs_kt = last.obs_kt;
+                let prev_obs_deg = last.obs_deg;
+                let prev_snr = last.snr;
+                *last = pt;
+                if last.temp_c.is_none() {
+                    last.temp_c = prev_temp;
+                }
+                if last.obs_kt.is_none() {
+                    last.obs_kt = prev_obs_kt;
+                }
+                if last.obs_deg.is_none() {
+                    last.obs_deg = prev_obs_deg;
+                }
+                if last.snr.is_none() {
+                    last.snr = prev_snr;
+                }
+            } else {
+                tr.push(pt);
+            }
+        } else {
+            tracks.push(vec![pt]);
+        }
+    }
+
+    // Drop isolated 1-point noise spikes when genuine multi-fix tracks exist
+    let has_substantial = tracks.iter().any(|t| t.len() >= 4);
+    if has_substantial && tracks.len() > 1 {
+        tracks.retain(|t| t.len() >= 2);
+    }
+    tracks.sort_by_key(|b| std::cmp::Reverse(b.len()));
+    tracks
+}
+
+/// Detect whether track coordinates are snapped to 6-character Maidenhead grid centers
+/// (~3.2 km 1-sigma quantization) vs full GPS coordinates (~0.25 km).
+pub fn detect_pos_precision_km(pts: &[TrackPoint], modulation: &str) -> f64 {
+    if modulation.to_ascii_uppercase().contains("WSPR") {
+        return 3.2;
+    }
+    if pts.is_empty() {
+        return 3.2;
+    }
+    let mut snapped = 0usize;
+    for p in pts {
+        let loc = latlon_to_maidenhead(p.lat, p.lon);
+        if let Some((qlat, qlon)) = maidenhead_to_latlon(&loc) {
+            if (p.lat - qlat).abs() <= 0.005 && (p.lon - qlon).abs() <= 0.006 {
+                snapped += 1;
+            }
+        }
+    }
+    if (snapped as f64) / (pts.len() as f64) >= 0.6 {
+        3.2
+    } else {
+        0.25
+    }
+}
+
+/// Fit an antimeridian-safe local tangent-plane OLS linear track velocity `(vx_ms, vy_ms)`
+/// and formal 1-sigma speed uncertainty `sigma_kt` across `slice`.
+pub fn fit_segment_velocity_ols(
+    slice: &[TrackPoint],
+    sigma_pos_km: f64,
+) -> Option<(f64, f64, f64)> {
+    let n = slice.len();
+    if n < 2 {
+        return None;
+    }
+    let first = &slice[0];
+    let last = &slice[n - 1];
+    let span_s = (last.ts - first.ts) as f64;
+    if !(120.0..=28_800.0).contains(&span_s) {
+        return None;
+    }
+    let lat_ref = 0.5 * (first.lat + last.lat);
+    let mut dlon_span = last.lon - first.lon;
+    if dlon_span > 180.0 {
+        dlon_span -= 360.0;
+    } else if dlon_span < -180.0 {
+        dlon_span += 360.0;
+    }
+    let lon_ref = wrap_lon(first.lon + 0.5 * dlon_span);
+    let m_per_deg_lat = 111_320.0;
+    let m_per_deg_lon = m_per_deg_lat * lat_ref.to_radians().cos().abs().max(0.15);
+
+    let t_mean = slice.iter().map(|p| p.ts as f64).sum::<f64>() / (n as f64);
+    let mut xs = Vec::with_capacity(n);
+    let mut ys = Vec::with_capacity(n);
+    let mut dts = Vec::with_capacity(n);
+    let mut x_mean = 0.0;
+    let mut y_mean = 0.0;
+
+    for p in slice {
+        let dt = p.ts as f64 - t_mean;
+        let x = wrap_lon(p.lon - lon_ref) * m_per_deg_lon;
+        let y = (p.lat - lat_ref) * m_per_deg_lat;
+        dts.push(dt);
+        xs.push(x);
+        ys.push(y);
+        x_mean += x;
+        y_mean += y;
+    }
+    x_mean /= n as f64;
+    y_mean /= n as f64;
+
+    let mut s_tt = 0.0;
+    let mut s_tx = 0.0;
+    let mut s_ty = 0.0;
+    for k in 0..n {
+        let dt = dts[k];
+        s_tt += dt * dt;
+        s_tx += dt * (xs[k] - x_mean);
+        s_ty += dt * (ys[k] - y_mean);
+    }
+    if s_tt <= 1.0 {
+        return None;
+    }
+    let vx = s_tx / s_tt;
+    let vy = s_ty / s_tt;
+    let spd_ms = vx.hypot(vy);
+    if !spd_ms.is_finite() || spd_ms > MAX_PHYSICAL_SPEED_MS {
+        return None;
+    }
+
+    // 1-sigma velocity uncertainty combining quantization geometry + OLS residuals
+    let sigma_pos_m = sigma_pos_km * 1000.0;
+    let se_quant_ms = sigma_pos_m / s_tt.sqrt();
+    // Conservative floor accounting for correlated grid-cell dwelling between adjacent fixes
+    let se_floor_ms = (2.0_f64.sqrt() * sigma_pos_m / span_s) * 0.65;
+    let se_resid_ms = if n >= 3 {
+        let mut rss = 0.0;
+        for k in 0..n {
+            let ex = (xs[k] - x_mean) - vx * dts[k];
+            let ey = (ys[k] - y_mean) - vy * dts[k];
+            rss += ex * ex + ey * ey;
+        }
+        (rss / (2.0 * (n - 2) as f64 * s_tt)).sqrt()
+    } else {
+        0.0
+    };
+
+    let sigma_kt = se_quant_ms.max(se_floor_ms).max(se_resid_ms) * MS_TO_KT;
+    Some((vx, vy, sigma_kt.max(0.2)))
+}
+
+/// Compute observed drift winds across a telemetry track using a 90–180 minute OLS
+/// fitted track window (for 6-char Maidenhead positions) or 20–90 min (for true GPS),
+/// storing exact baseline, segment endpoints, and 1-sigma speed uncertainty.
+pub fn enrich_track_drift(pts: &mut [TrackPoint]) {
+    if pts.is_empty() {
+        return;
+    }
+    let detected = pts
+        .iter()
+        .find_map(|p| p.pos_precision_km)
+        .unwrap_or_else(|| detect_pos_precision_km(pts, ""));
+    for p in pts.iter_mut() {
+        if p.pos_precision_km.is_none() {
+            p.pos_precision_km = Some(detected);
+        }
+    }
+
+    let is_grid = detected >= 1.0;
+    let min_preferred_s: i64 = if is_grid { 5400 } else { 1200 }; // 90 min for Maidenhead, 20 min for GPS
+    let target_s: i64 = if is_grid { 9000 } else { 3600 }; // 150 min ideal, up to 180 min
+    let max_window_s: i64 = if is_grid { 10_800 } else { 7200 }; // 180 min cap
+    let min_fallback_s: i64 = if is_grid { 2400 } else { 480 };
+
+    // Pre-snapshot immutable positions so updates to pts[i] never interfere with earlier indices
+    let snap: Vec<TrackPoint> = pts.to_vec();
+
+    for i in 1..snap.len() {
+        let curr = &snap[i];
+
+        // Find the earliest continuous index within `max_window_s` aiming for `target_s` (90–180 min)
+        let mut preferred_start: Option<usize> = None;
+        let mut fallback_start: Option<usize> = None;
+
+        let mut j = i;
+        while j > 0 {
+            let next_pt = &snap[j];
+            let prev_pt = &snap[j - 1];
+            // Break if there is an unphysical jump or >3h gap inside the window
+            if next_pt.ts - prev_pt.ts > 10_800
+                || !is_physically_reachable(
+                    prev_pt.lat,
+                    prev_pt.lon,
+                    prev_pt.ts,
+                    next_pt.lat,
+                    next_pt.lon,
+                    next_pt.ts,
+                    (detected * 8.0).max(25.0),
+                )
             {
-                let dist_km = haversine_km(prev.lat, prev.lon, curr.lat, curr.lon);
-                if dt >= 2400 && dist_km >= 20.0 {
-                    chosen = Some((spd_ms, hdg));
+                break;
+            }
+            j -= 1;
+            let dt = curr.ts - snap[j].ts;
+            if dt > max_window_s {
+                break;
+            }
+            if dt >= min_preferred_s {
+                // Keep extending until we reach or cross target_s (~150 min), never exceeding 180 min
+                preferred_start = Some(j);
+                if dt >= target_s {
                     break;
-                } else if dt >= 480 && dist_km >= 2.5 && fallback.is_none() {
-                    fallback = Some((spd_ms, hdg));
+                }
+            } else if dt >= min_fallback_s {
+                let d_km = haversine_km(snap[j].lat, snap[j].lon, curr.lat, curr.lon);
+                if (!is_grid && d_km >= 2.5) || (is_grid && d_km >= 20.0) {
+                    fallback_start = Some(j);
                 }
             }
         }
-        if let Some((spd_ms, hdg)) = chosen.or(fallback) {
-            if pts[i].obs_deg.is_none() {
-                pts[i].obs_deg = Some(round1(hdg));
-            }
-            if pts[i].obs_kt.is_none() || chosen.is_some() {
-                pts[i].obs_kt = Some(round1(spd_ms * MS_TO_KT));
-                pts[i].obs_deg = Some(round1(hdg));
+
+        let start_idx = preferred_start.or(fallback_start);
+        if let Some(s_idx) = start_idx {
+            let slice = &snap[s_idx..=i];
+            if let Some((vx, vy, sigma_kt)) = fit_segment_velocity_ols(slice, detected) {
+                let (spd_ms, heading_to, _) = uv_to_wind(vx, vy);
+                let dist_km = haversine_km(slice[0].lat, slice[0].lon, curr.lat, curr.lon);
+                if dist_km >= 0.5 || spd_ms * MS_TO_KT >= 1.0 {
+                    pts[i].obs_kt = Some(round1(spd_ms * MS_TO_KT));
+                    pts[i].obs_deg = Some(round1(heading_to));
+                    pts[i].obs_uncertainty_kt = Some(round1(sigma_kt));
+                    pts[i].obs_baseline_min = Some(round1((curr.ts - slice[0].ts) as f64 / 60.0));
+                    pts[i].obs_from_ts = Some(slice[0].ts);
+                    pts[i].obs_from_lat = Some(slice[0].lat);
+                    pts[i].obs_from_lon = Some(slice[0].lon);
+                }
             }
         }
     }
@@ -346,30 +596,6 @@ pub async fn fetch_amateur_balloons(
                 .filter(|h| (0.0..=360.0).contains(h))
                 .map(round1);
 
-            if let Some(prev) = pts.last_mut() {
-                if ts - prev.ts < 60 {
-                    *prev = TrackPoint {
-                        ts,
-                        iso,
-                        lat: round4(lat),
-                        lon: round4(lon),
-                        alt_m: round1(alt_m),
-                        temp_c: temp_c.or(prev.temp_c),
-                        obs_kt: obs_kt.or(prev.obs_kt),
-                        obs_deg: obs_deg.or(prev.obs_deg),
-                        ecmwf_kt: None,
-                        ecmwf_deg: None,
-                        gfs_kt: None,
-                        gfs_deg: None,
-                        err_ecmwf_kt: None,
-                        err_gfs_kt: None,
-                        rx_count: Some(rx_count),
-                        snr: snr.or(prev.snr),
-                    };
-                    continue;
-                }
-            }
-
             pts.push(TrackPoint {
                 ts,
                 iso,
@@ -379,6 +605,12 @@ pub async fn fetch_amateur_balloons(
                 temp_c,
                 obs_kt,
                 obs_deg,
+                obs_uncertainty_kt: None,
+                obs_baseline_min: None,
+                obs_from_ts: None,
+                obs_from_lat: None,
+                obs_from_lon: None,
+                pos_precision_km: None,
                 ecmwf_kt: None,
                 ecmwf_deg: None,
                 gfs_kt: None,
@@ -398,55 +630,58 @@ pub async fn fetch_amateur_balloons(
             continue;
         }
 
-        let mut clean: Vec<TrackPoint> = Vec::with_capacity(pts.len());
-        for pt in pts {
-            if let Some(prev) = clean.last() {
-                let dt = (pt.ts - prev.ts).max(1) as f64;
-                let dist_m = haversine_km(prev.lat, prev.lon, pt.lat, pt.lon) * 1000.0;
-                if dist_m / dt > 130.0 && dist_m > 150_000.0 {
-                    continue;
-                }
+        // Split shared callsigns into physically reachable tracks (<= 250 kt)
+        let split_tracks = split_kinematic_tracks(pts, 25.0);
+        let multi = split_tracks.len() > 1;
+
+        for (t_idx, track_pts) in split_tracks.into_iter().enumerate() {
+            if track_pts.is_empty() {
+                continue;
             }
-            clean.push(pt);
-        }
-        if clean.is_empty() {
-            continue;
-        }
+            let pos_prec = detect_pos_precision_km(&track_pts, &modulation);
+            let mut sampled = downsample_points(track_pts, 200);
+            for p in &mut sampled {
+                p.pos_precision_km = Some(pos_prec);
+            }
+            enrich_track_drift(&mut sampled);
 
-        let mut sampled = downsample_points(clean, 200);
-        enrich_track_drift(&mut sampled);
+            let max_rx_km = last_uploaders
+                .iter()
+                .filter_map(|u| u.dist_km)
+                .fold(None, |acc: Option<f64>, x| {
+                    Some(acc.map_or(x, |m| m.max(x)))
+                });
 
-        let max_rx_km = last_uploaders
-            .iter()
-            .filter_map(|u| u.dist_km)
-            .fold(None, |acc: Option<f64>, x| {
-                Some(acc.map_or(x, |m| m.max(x)))
+            let id = if multi {
+                format!("{}#{}", callsign, t_idx + 1)
+            } else {
+                callsign.clone()
+            };
+            let slug = sanitize_id(&id);
+            balloons.push(RawBalloon {
+                id,
+                slug,
+                callsign: callsign.clone(),
+                source: "sondehub".to_string(),
+                modulation: modulation.clone(),
+                alt_source: "telemetry".to_string(),
+                hardware_type: hardware_type.clone(),
+                software_name: software_name.clone(),
+                detail: detail.clone(),
+                comment: comment.clone(),
+                batt_v,
+                sats,
+                power_dbm: None,
+                days_aloft,
+                launch_date: launch_date.clone(),
+                frequency_mhz,
+                rx_count,
+                max_rx_km,
+                snr: last_snr,
+                uploaders: last_uploaders.clone(),
+                points: sampled,
             });
-
-        let slug = sanitize_id(&callsign);
-        balloons.push(RawBalloon {
-            id: callsign.clone(),
-            slug,
-            callsign,
-            source: "sondehub".to_string(),
-            modulation,
-            alt_source: "telemetry".to_string(),
-            hardware_type,
-            software_name,
-            detail,
-            comment,
-            batt_v,
-            sats,
-            power_dbm: None,
-            days_aloft,
-            launch_date,
-            frequency_mhz,
-            rx_count,
-            max_rx_km,
-            snr: last_snr,
-            uploaders: last_uploaders,
-            points: sampled,
-        });
+        }
     }
 
     Ok((balloons, raw_count))
@@ -459,7 +694,7 @@ fn build_vertical_profile(records: &[(i64, f64, &Value)]) -> Vec<SoundingLevel> 
     }
     let mut by_bin: HashMap<i32, SoundingLevel> = HashMap::new();
     for &(_, alt_m, rec) in records {
-        let bin = (alt_m / 1800.0).round() as i32; // ~1.8 km vertical layers -> ~18 levels up to 33 km
+        let bin = (alt_m / 1800.0).round() as i32;
         let entry = SoundingLevel {
             alt_m: round1(alt_m),
             temp_c: as_f64_flex(rec.get("temp"))
@@ -478,7 +713,6 @@ fn build_vertical_profile(records: &[(i64, f64, &Value)]) -> Vec<SoundingLevel> 
                 .filter(|h| (0.0..=360.0).contains(h))
                 .map(round1),
         };
-        // Prefer record with temperature + wind populated
         let score = entry.temp_c.is_some() as u8 + entry.wind_kt.is_some() as u8;
         let replace = by_bin
             .get(&bin)
@@ -512,10 +746,11 @@ pub async fn fetch_radiosondes(
     let mut out = Vec::with_capacity(root.len());
     for (serial, recs) in root {
         let mut valid_recs: Vec<(i64, f64, &Value)> = Vec::with_capacity(recs.len());
-        let mut max_alt: f64 = 0.0;
-        let mut latest_ts: i64 = i64::MIN;
         let mut latest_rec: Option<(i64, String, &Value)> = None;
-        let mut best_jet_rec: Option<(f64, i64, String, &Value)> = None;
+        let mut max_alt: f64 = 0.0;
+        // Prefer clean ascending 8–15.5 km fix (zero parachute swing); fall back to any clean 8–15.5 km fix
+        let mut best_asc_jet: Option<(f64, i64, &Value)> = None;
+        let mut best_any_jet: Option<(f64, i64, &Value)> = None;
 
         for (ts_key, v) in &recs {
             let parsed_dt = parse_ts(v.get("datetime"))
@@ -532,48 +767,52 @@ pub async fn fetch_radiosondes(
             let Some((ts, iso)) = parsed_dt else {
                 continue;
             };
-            if ts > now_ts + 900 {
-                continue;
-            }
             let Some(lat) = as_f64_flex(v.get("lat")) else {
                 continue;
             };
             let Some(lon) = as_f64_flex(v.get("lon")) else {
                 continue;
             };
-            if lat.abs() > 90.0 || lon.abs() > 180.0 {
+            if lat.abs() > 90.0 || lon.abs() > 180.0 || (lat.abs() < 1e-4 && lon.abs() < 1e-4) {
                 continue;
             }
             let alt = as_f64_flex(v.get("alt")).unwrap_or(0.0);
-            if !(-500.0..=48_000.0).contains(&alt) {
+            if !(-500.0..=45_000.0).contains(&alt) {
                 continue;
             }
-            valid_recs.push((ts, alt, v));
             if alt > max_alt {
                 max_alt = alt;
             }
-            if ts > latest_ts {
-                latest_ts = ts;
-                latest_rec = Some((ts, iso.clone(), v));
+            valid_recs.push((ts, alt, v));
+            if latest_rec.as_ref().map(|(t, _, _)| ts > *t).unwrap_or(true) {
+                latest_rec = Some((ts, iso, v));
             }
             let vh_ok = as_f64_flex(v.get("vel_h"))
-                .map(|x| (1.0..=95.0).contains(&x))
+                .map(|x| (0.0..=140.0).contains(&x))
                 .unwrap_or(false);
-            let vv_ok = as_f64_flex(v.get("vel_v"))
-                .map(|x| x.abs() <= 18.0)
-                .unwrap_or(true);
+            let vel_v = as_f64_flex(v.get("vel_v"));
+            let vv_ok = vel_v.map(|x| x.abs() <= 18.0).unwrap_or(true);
+            let is_asc = vel_v.map(|x| (0.5..=14.0).contains(&x)).unwrap_or(false);
             if (8000.0..=15_500.0).contains(&alt)
                 && vh_ok
                 && vv_ok
                 && as_f64_flex(v.get("heading")).is_some()
             {
                 let dist_to_jet = (alt - 11_500.0).abs();
-                if best_jet_rec
+                if is_asc
+                    && best_asc_jet
+                        .as_ref()
+                        .map(|(d, _, _)| dist_to_jet < *d)
+                        .unwrap_or(true)
+                {
+                    best_asc_jet = Some((dist_to_jet, ts, v));
+                }
+                if best_any_jet
                     .as_ref()
-                    .map(|(d, _, _, _)| dist_to_jet < *d)
+                    .map(|(d, _, _)| dist_to_jet < *d)
                     .unwrap_or(true)
                 {
-                    best_jet_rec = Some((dist_to_jet, ts, iso, v));
+                    best_any_jet = Some((dist_to_jet, ts, v));
                 }
             }
         }
@@ -582,10 +821,112 @@ pub async fn fetch_radiosondes(
             warn!(serial = %serial, "skipping radiosonde without valid fix");
             continue;
         };
-        // Use latest fix for position/phase; only score upper-air wind if we have a clean 8-15.5 km fix
-        let (wind_rec, wind_alt_m, wind_ts) = match best_jet_rec {
-            Some((_, wts, _, wr)) => (wr, as_f64_flex(wr.get("alt")).map(round1), Some(wts)),
-            None => (rec, None, None),
+
+        // Part 1.3: Extract BOTH wind vector AND exact (wind_lat, wind_lon, wind_alt_m, wind_pressure_hpa, wind_ts)
+        // from the verified 8–15.5 km upper-air fix — NEVER from the landing position!
+        let best_jet = best_asc_jet.or(best_any_jet);
+        let (
+            obs_kt,
+            obs_deg,
+            wind_lat,
+            wind_lon,
+            wind_alt_m,
+            wind_pressure_hpa,
+            wind_ts,
+            wind_zone,
+            wind_sparse_corridor,
+        ) = match best_jet {
+            Some((_, wts, wr)) => {
+                let c_lat = as_f64_flex(wr.get("lat")).unwrap_or(0.0);
+                let c_lon = as_f64_flex(wr.get("lon")).unwrap_or(0.0);
+                let c_alt = as_f64_flex(wr.get("alt")).unwrap_or(11_500.0);
+                let c_asc = as_f64_flex(wr.get("vel_v"))
+                    .map(|v| v > 0.5)
+                    .unwrap_or(false);
+
+                // Vector-average clean fixes within +/-45s & +/-350m around the center fix
+                // to filter 1-second balloon-pendulum Doppler noise (matching WMO 60s BUFR winds)
+                let (mut su, mut sv, mut slat, mut slon, mut salt, mut spres, mut sts) =
+                    (0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0);
+                let (mut n_w, mut n_p) = (0usize, 0usize);
+                for &(rts, ralt, rv) in &valid_recs {
+                    if (rts - wts).abs() > 45 || (ralt - c_alt).abs() > 350.0 {
+                        continue;
+                    }
+                    if c_asc
+                        && !as_f64_flex(rv.get("vel_v"))
+                            .map(|v| v > 0.2)
+                            .unwrap_or(false)
+                    {
+                        continue;
+                    }
+                    let (Some(vh), Some(hdg), Some(rlat), Some(rlon)) = (
+                        as_f64_flex(rv.get("vel_h")).filter(|s| (0.0..=140.0).contains(s)),
+                        as_f64_flex(rv.get("heading")).filter(|h| (0.0..=360.0).contains(h)),
+                        as_f64_flex(rv.get("lat")),
+                        as_f64_flex(rv.get("lon")),
+                    ) else {
+                        continue;
+                    };
+                    let (u, v) = track_to_uv(vh, hdg);
+                    su += u;
+                    sv += v;
+                    slat += rlat;
+                    slon += c_lon + wrap_lon(rlon - c_lon);
+                    salt += ralt;
+                    sts += rts as f64;
+                    n_w += 1;
+                    if let Some(p) =
+                        as_f64_flex(rv.get("pressure")).filter(|p| (50.0..=500.0).contains(p))
+                    {
+                        spres += p;
+                        n_p += 1;
+                    }
+                }
+
+                let (wkt, wdeg, wlat, wlon, walt, wpres, avg_ts) = if n_w > 0 {
+                    let nf = n_w as f64;
+                    let (spd_ms, hdg, _) = uv_to_wind(su / nf, sv / nf);
+                    (
+                        Some(round1(spd_ms * MS_TO_KT)),
+                        Some(round1(hdg)),
+                        Some(round4(slat / nf)),
+                        Some(round4(wrap_lon(slon / nf))),
+                        Some(round1(salt / nf)),
+                        if n_p > 0 {
+                            Some(round1(spres / n_p as f64))
+                        } else {
+                            None
+                        },
+                        (sts / nf).round() as i64,
+                    )
+                } else {
+                    (
+                        as_f64_flex(wr.get("vel_h"))
+                            .filter(|s| (0.0..=140.0).contains(s))
+                            .map(|s| round1(s * MS_TO_KT)),
+                        as_f64_flex(wr.get("heading"))
+                            .filter(|h| (0.0..=360.0).contains(h))
+                            .map(round1),
+                        Some(round4(c_lat)),
+                        Some(round4(c_lon)),
+                        Some(round1(c_alt)),
+                        as_f64_flex(wr.get("pressure"))
+                            .filter(|p| (50.0..=500.0).contains(p))
+                            .map(round1),
+                        wts,
+                    )
+                };
+                let (wz, wsp) = match (wlat, wlon) {
+                    (Some(a), Some(b)) => {
+                        let (z, sp) = planetary_zone(a, b);
+                        (Some(z.to_string()), Some(sp))
+                    }
+                    _ => (None, None),
+                };
+                (wkt, wdeg, wlat, wlon, walt, wpres, Some(avg_ts), wz, wsp)
+            }
+            None => (None, None, None, None, None, None, None, None, None),
         };
 
         let lat = as_f64_flex(rec.get("lat")).unwrap_or(0.0);
@@ -601,6 +942,9 @@ pub async fn fetch_radiosondes(
             _ if alt_m > 1500.0 => "airborne",
             _ => "surface",
         };
+        let age_min = ((now_ts - ts) / 60).max(0);
+        // Part 4: Honestly separate currently airborne soundings from landed/finished ones
+        let airborne = !matches!(phase, "landed" | "surface") && age_min <= 45;
 
         let temp_c = as_f64_flex(rec.get("temp"))
             .filter(|t| (-100.0..=60.0).contains(t))
@@ -610,12 +954,6 @@ pub async fn fetch_radiosondes(
             .map(round1);
         let pressure_hpa = as_f64_flex(rec.get("pressure"))
             .filter(|p| (1.0..=1080.0).contains(p))
-            .map(round1);
-        let obs_kt = as_f64_flex(wind_rec.get("vel_h"))
-            .filter(|s| (0.0..=140.0).contains(s))
-            .map(|s| round1(s * MS_TO_KT));
-        let obs_deg = as_f64_flex(wind_rec.get("heading"))
-            .filter(|h| (0.0..=360.0).contains(h))
             .map(round1);
         let manufacturer =
             as_str_clean(rec.get("manufacturer"), 40).unwrap_or_else(|| "Unknown".into());
@@ -638,7 +976,6 @@ pub async fn fetch_radiosondes(
         let (zone, sparse) = planetary_zone(lat, lon);
         let profile = build_vertical_profile(&valid_recs);
 
-        let age_min = ((now_ts - ts) / 60).max(0);
         out.push(SondeSummary {
             id: format!("SONDE-{}", serial),
             serial,
@@ -647,6 +984,7 @@ pub async fn fetch_radiosondes(
             board_hw,
             fw_version,
             phase: phase.to_string(),
+            airborne,
             locator: latlon_to_maidenhead(lat, lon),
             lat: round4(lat),
             lon: round4(lon),
@@ -658,8 +996,13 @@ pub async fn fetch_radiosondes(
             pressure_hpa,
             obs_kt,
             obs_deg,
+            wind_lat,
+            wind_lon,
             wind_alt_m,
+            wind_pressure_hpa,
             wind_ts,
+            wind_zone,
+            wind_sparse_corridor,
             sats,
             batt_v,
             frequency_mhz,
@@ -679,6 +1022,16 @@ pub async fn fetch_radiosondes(
         });
     }
 
-    out.sort_by_key(|a| std::cmp::Reverse(a.ts));
+    // Part 4: Airborne first, then sorted by current altitude descending, then recency
+    out.sort_by(|a, b| {
+        b.airborne
+            .cmp(&a.airborne)
+            .then_with(|| {
+                b.alt_m
+                    .partial_cmp(&a.alt_m)
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+            .then_with(|| b.ts.cmp(&a.ts))
+    });
     Ok((out, raw_count))
 }

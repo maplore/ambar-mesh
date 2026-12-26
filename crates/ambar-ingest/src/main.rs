@@ -9,26 +9,29 @@ use reqwest::Client;
 use serde::Serialize;
 use tracing::{error, info, warn};
 
-use ambar_core::advect::GlobalWindCube;
-use ambar_core::archive::{FloatArchiveInput, TimeSeriesArchive};
+use ambar_core::archive::{
+    compare_models_significance, compute_sample_stats, FloatArchiveInput, TimeSeriesArchive,
+    OUTLIER_CUTOFF_KT,
+};
 use ambar_core::geo::{
-    haversine_km, isa_pressure_hpa, latlon_to_maidenhead, parallel_circumference_km,
-    planetary_zone, round1, round2, uv_to_wind, wind_error_metrics, MS_TO_KT,
+    haversine_km, is_physically_reachable, isa_pressure_hpa, latlon_to_maidenhead,
+    parallel_circumference_km, planetary_zone, round1, round2, wind_error_metrics, MS_TO_KT,
 };
 use ambar_core::model::{
     BalloonSummary, BalloonTrackFile, FleetSnapshot, FleetStats, MissionCounts, ModelComparison,
-    ModelScoreboard, StatusReport, TrackPoint, WindSample,
+    ModelScoreboard, Rs41ValidationSummary, SondeSummary, StatusReport, TrackPoint, UploaderHit,
+    WindSample,
 };
+use ambar_core::native_grib::NativeWindStore;
 use ambar_core::sondehub::{
     downsample_points, enrich_track_drift, fetch_amateur_balloons, fetch_radiosondes, RawBalloon,
 };
-use ambar_core::wind::{load_or_fetch_wind_cube, PointWindCache};
 use ambar_core::wspr::{enrich_wspr_drift, fetch_wspr_data, merge_wspr_into_sondehub};
 
 #[derive(Parser, Debug)]
 #[command(
     name = "ambar-ingest",
-    about = "Ambar Mesh global upper-air live telemetry ingestor"
+    about = "Ambar Mesh global upper-air live telemetry ingestor (native 0.25° GRIB2)"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -59,6 +62,22 @@ enum Command {
         #[arg(long, default_value_t = 30)]
         days: i64,
     },
+}
+
+/// Part 1.1 fix: Carry each balloon's summary and its own track points together in ONE struct.
+/// Never pair summaries and tracks by position across separate vectors!
+#[derive(Debug, Clone)]
+pub struct EvaluatedBalloon {
+    pub summary: BalloonSummary,
+    pub points: Vec<TrackPoint>,
+}
+
+pub fn sort_evaluated_balloons(items: &mut [EvaluatedBalloon]) {
+    items.sort_by(|a, b| {
+        (b.summary.alt_source == "telemetry")
+            .cmp(&(a.summary.alt_source == "telemetry"))
+            .then_with(|| b.summary.last_seen_ts.cmp(&a.summary.last_seen_ts))
+    });
 }
 
 fn write_json_atomic<T: Serialize>(path: &Path, val: &T) -> std::io::Result<()> {
@@ -97,6 +116,11 @@ fn merge_history(
 ) {
     let cutoff = now_ts - 72 * 3600;
     for b in balloons.iter_mut() {
+        let grace_km = if b.alt_source == "telemetry" {
+            25.0
+        } else {
+            150.0
+        };
         if let Some(prev_pts) = hist.get(&b.slug) {
             let mut combined: Vec<TrackPoint> = prev_pts
                 .iter()
@@ -109,44 +133,44 @@ fn merge_history(
                 }
             }
             combined.sort_by_key(|p| p.ts);
-            let mut deduped = downsample_points(combined, 220);
-            if b.alt_source == "telemetry" {
-                enrich_track_drift(&mut deduped);
-            } else {
-                enrich_wspr_drift(&mut deduped);
+
+            // Enforce physical <= 250 kt continuity against the latest live point
+            if let Some(live_last) = b.points.last() {
+                let mut filtered: Vec<TrackPoint> = Vec::with_capacity(combined.len());
+                for p in combined {
+                    if is_physically_reachable(
+                        p.lat,
+                        p.lon,
+                        p.ts,
+                        live_last.lat,
+                        live_last.lon,
+                        live_last.ts,
+                        grace_km * 2.0,
+                    ) {
+                        if let Some(prev) = filtered.last() {
+                            if !is_physically_reachable(
+                                prev.lat, prev.lon, prev.ts, p.lat, p.lon, p.ts, grace_km,
+                            ) {
+                                continue;
+                            }
+                        }
+                        filtered.push(p);
+                    }
+                }
+                if !filtered.is_empty() {
+                    let mut deduped = downsample_points(filtered, 220);
+                    if b.alt_source == "telemetry" {
+                        enrich_track_drift(&mut deduped);
+                    } else {
+                        enrich_wspr_drift(&mut deduped);
+                    }
+                    b.points = deduped;
+                }
             }
-            b.points = deduped;
         }
         hist.insert(b.slug.clone(), b.points.clone());
     }
     hist.retain(|_, pts| pts.last().map(|p| p.ts >= cutoff).unwrap_or(false));
-}
-
-fn sample_wind_with_fallback(
-    point_cache: &PointWindCache,
-    cube: Option<&GlobalWindCube>,
-    model: &str,
-    ts: i64,
-    lat: f64,
-    lon: f64,
-    alt_m: f64,
-) -> Option<WindSample> {
-    if let Some(w) = point_cache.sample(model, ts, lat, lon, alt_m) {
-        return Some(w);
-    }
-    if let Some(c) = cube {
-        if let Some((u, v)) = c.sample_uv(ts, lat, lon, alt_m) {
-            let (spd, heading_to, dir_from) = uv_to_wind(u, v);
-            return Some(WindSample {
-                speed_kt: round1(spd * MS_TO_KT),
-                dir_from_deg: round1(dir_from),
-                heading_to_deg: round1(heading_to),
-                temp_c: None,
-                pressure_hpa: round1(isa_pressure_hpa(alt_m)),
-            });
-        }
-    }
-    None
 }
 
 fn compare_wind(
@@ -187,96 +211,193 @@ fn compare_wind(
     cmp
 }
 
-fn evaluate_point(
-    pt: &mut TrackPoint,
-    point_cache: &PointWindCache,
-    ecmwf_cube: Option<&GlobalWindCube>,
-    gfs_cube: Option<&GlobalWindCube>,
-) -> ModelComparison {
-    let ecmwf = sample_wind_with_fallback(
-        point_cache,
-        ecmwf_cube,
-        "ecmwf_ifs025",
-        pt.ts,
-        pt.lat,
-        pt.lon,
-        pt.alt_m,
-    );
-    let gfs = sample_wind_with_fallback(
-        point_cache,
-        gfs_cube,
-        "gfs_seamless",
-        pt.ts,
-        pt.lat,
-        pt.lon,
-        pt.alt_m,
-    );
-
-    if let Some(ref e) = ecmwf {
-        pt.ecmwf_kt = Some(e.speed_kt);
-        pt.ecmwf_deg = Some(e.heading_to_deg);
+/// Evaluate a balloon track point strictly on native 0.25° ECMWF & GFS GRIB2 grids.
+/// When a 90–180 min drift segment `(obs_from_ts, obs_from_lat, obs_from_lon)` is present,
+/// compare against the model wind averaged along the exact same trajectory segment!
+fn sample_point_one_model(pt: &TrackPoint, store: &mut NativeWindStore) -> Option<WindSample> {
+    match (pt.obs_from_ts, pt.obs_from_lat, pt.obs_from_lon) {
+        (Some(t1), Some(lat1), Some(lon1)) if pt.ts > t1 => {
+            store.sample_path_averaged_wind(t1, lat1, lon1, pt.ts, pt.lat, pt.lon, pt.alt_m)
+        }
+        _ => store.sample_wind(pt.ts, pt.lat, pt.lon, pt.alt_m, None),
     }
-    if let Some(ref g) = gfs {
-        pt.gfs_kt = Some(g.speed_kt);
-        pt.gfs_deg = Some(g.heading_to_deg);
-    }
-
-    let cmp = compare_wind(pt.obs_kt, pt.obs_deg, ecmwf, gfs);
-    pt.err_ecmwf_kt = cmp.err_ecmwf_vec_kt;
-    pt.err_gfs_kt = cmp.err_gfs_vec_kt;
-    cmp
 }
 
-fn calc_scoreboard(balloons: &[BalloonSummary]) -> ModelScoreboard {
+/// Validate the entire wind-matching pipeline against operational Vaisala RS41 radiosondes.
+fn calc_rs41_validation(sondes: &[SondeSummary]) -> Option<Rs41ValidationSummary> {
     let mut e_errs = Vec::new();
     let mut g_errs = Vec::new();
+    let mut mod_diffs = Vec::new();
+    let mut outliers_excluded = 0usize;
+
+    for s in sondes {
+        if s.phase == "burst_float" {
+            continue;
+        }
+        let is_rs41 = s.manufacturer.to_ascii_lowercase().contains("vaisala")
+            || s.sonde_type.to_ascii_uppercase().contains("RS41");
+        if !is_rs41 {
+            continue;
+        }
+        let err_e = s.models.err_ecmwf_vec_kt;
+        let err_g = s.models.err_gfs_vec_kt;
+        if err_e.is_none() && err_g.is_none() {
+            continue;
+        }
+        if err_e.map(|v| v > OUTLIER_CUTOFF_KT).unwrap_or(false)
+            || err_g.map(|v| v > OUTLIER_CUTOFF_KT).unwrap_or(false)
+        {
+            outliers_excluded += 1;
+            continue;
+        }
+        if let Some(e) = err_e {
+            e_errs.push(e);
+        }
+        if let Some(g) = err_g {
+            g_errs.push(g);
+        }
+        if let (Some(em), Some(gm)) = (s.models.ecmwf.as_ref(), s.models.gfs.as_ref()) {
+            let diff = wind_error_metrics(
+                em.speed_kt / MS_TO_KT,
+                em.heading_to_deg,
+                gm.speed_kt / MS_TO_KT,
+                gm.dir_from_deg,
+            );
+            mod_diffs.push(diff.err_vec_kt);
+        }
+    }
+
+    let n = e_errs.len().max(g_errs.len());
+    if n == 0 {
+        return None;
+    }
+    let es = compute_sample_stats(&e_errs);
+    let gs = compute_sample_stats(&g_errs);
+    let model_diff_mae_kt = if mod_diffs.is_empty() {
+        None
+    } else {
+        Some(round1(
+            mod_diffs.iter().sum::<f64>() / mod_diffs.len() as f64,
+        ))
+    };
+    let better = compare_models_significance(es.mae, es.ci95, gs.mae, gs.ci95, n);
+
+    Some(Rs41ValidationSummary {
+        n_sondes: n,
+        outliers_excluded,
+        ecmwf_mae_kt: es.mae,
+        ecmwf_rmse_kt: es.rmse,
+        ecmwf_ci95_kt: es.ci95,
+        gfs_mae_kt: gs.mae,
+        gfs_rmse_kt: gs.rmse,
+        gfs_ci95_kt: gs.ci95,
+        model_diff_mae_kt,
+        better_model: better,
+        published_reference_note: "Published WMO/ECMWF operational 250 hPa Vaisala RS41 short-range vector error reference (NH winter): ~3.0–5.0 m/s RMSVE (~6–10 kt RMS, ~5–7.5 kt MAE). Significantly higher scores indicate grid or coordinate matching faults.".to_string(),
+    })
+}
+
+/// Part 2 fix: Headline scoreboard with independent craft count, 95% CIs, P50/P90,
+/// explicit outlier exclusion count, uncertainty-aware model comparison, and RS41 validation.
+fn calc_scoreboard(balloons: &[BalloonSummary], sondes: &[SondeSummary]) -> ModelScoreboard {
+    let mut e_errs = Vec::new();
+    let mut g_errs = Vec::new();
+    let mut craft_ids: HashSet<&str> = HashSet::new();
+    let mut outliers_excluded = 0usize;
     let mut high_err = 0usize;
+
+    // Prefer balloons with steady >= 85 min baseline (or true GPS <= 0.5 km precision)
+    let has_steady = balloons.iter().any(|b| {
+        b.alt_source == "telemetry"
+            && b.models.err_ecmwf_vec_kt.is_some()
+            && (b.obs_baseline_min.unwrap_or(0.0) >= 85.0
+                || b.obs_uncertainty_kt.unwrap_or(99.0) <= 2.5)
+    });
 
     for b in balloons {
         if b.alt_source != "telemetry" {
             continue;
         }
-        if let Some(e) = b.models.err_ecmwf_vec_kt {
+        if has_steady
+            && b.obs_baseline_min.unwrap_or(0.0) < 85.0
+            && b.obs_uncertainty_kt.unwrap_or(99.0) > 2.5
+        {
+            continue;
+        }
+        let err_e = b.models.err_ecmwf_vec_kt;
+        let err_g = b.models.err_gfs_vec_kt;
+        if err_e.is_none() && err_g.is_none() {
+            continue;
+        }
+        if err_e.map(|v| v > OUTLIER_CUTOFF_KT).unwrap_or(false)
+            || err_g.map(|v| v > OUTLIER_CUTOFF_KT).unwrap_or(false)
+        {
+            outliers_excluded += 1;
+            continue;
+        }
+        craft_ids.insert(&b.id);
+        if let Some(e) = err_e {
             e_errs.push(e);
             if e > 15.0 {
                 high_err += 1;
             }
         }
-        if let Some(g) = b.models.err_gfs_vec_kt {
+        if let Some(g) = err_g {
             g_errs.push(g);
         }
     }
 
-    let stats_of = |v: &[f64]| -> (Option<f64>, Option<f64>) {
-        if v.is_empty() {
-            return (None, None);
-        }
-        let n = v.len() as f64;
-        let mae = v.iter().sum::<f64>() / n;
-        let rmse = (v.iter().map(|x| x * x).sum::<f64>() / n).sqrt();
-        (Some(round1(mae)), Some(round1(rmse)))
-    };
-
-    let (ecmwf_mae_kt, ecmwf_rmse_kt) = stats_of(&e_errs);
-    let (gfs_mae_kt, gfs_rmse_kt) = stats_of(&g_errs);
+    let es = compute_sample_stats(&e_errs);
+    let gs = compute_sample_stats(&g_errs);
+    let unique_crafts = craft_ids.len();
+    let better = compare_models_significance(es.mae, es.ci95, gs.mae, gs.ci95, unique_crafts);
+    let rs41_validation = calc_rs41_validation(sondes);
 
     ModelScoreboard {
         samples: e_errs.len().max(g_errs.len()),
-        ecmwf_mae_kt,
-        ecmwf_rmse_kt,
-        gfs_mae_kt,
-        gfs_rmse_kt,
+        unique_crafts,
+        outliers_excluded,
+        ecmwf_mae_kt: es.mae,
+        ecmwf_rmse_kt: es.rmse,
+        ecmwf_ci95_kt: es.ci95,
+        ecmwf_p50_kt: es.p50,
+        ecmwf_p90_kt: es.p90,
+        gfs_mae_kt: gs.mae,
+        gfs_rmse_kt: gs.rmse,
+        gfs_ci95_kt: gs.ci95,
+        gfs_p50_kt: gs.p50,
+        gfs_p90_kt: gs.p90,
+        better_model: better,
         high_error_gt15kt: high_err,
+        rs41_validation,
     }
+}
+
+fn rank_top_rx_links(uploaders: &[UploaderHit]) -> Vec<UploaderHit> {
+    let mut ranked = uploaders.to_vec();
+    ranked.sort_by(|a, b| {
+        b.dist_km
+            .unwrap_or(-1.0)
+            .partial_cmp(&a.dist_km.unwrap_or(-1.0))
+            .unwrap_or(std::cmp::Ordering::Equal)
+            .then_with(|| {
+                b.snr
+                    .unwrap_or(-99.0)
+                    .partial_cmp(&a.snr.unwrap_or(-99.0))
+                    .unwrap_or(std::cmp::Ordering::Equal)
+            })
+    });
+    ranked.truncate(12);
+    ranked
 }
 
 async fn run_ingest(
     out_dir: PathBuf,
     cache_dir: PathBuf,
     archive_dir: PathBuf,
-    wind_ttl_secs: i64,
-    cube_ttl_secs: i64,
-    allow_rate_wait: bool,
+    _wind_ttl_secs: i64,
+    _cube_ttl_secs: i64,
+    _allow_rate_wait: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let started = Instant::now();
     let now = Utc::now();
@@ -287,17 +408,25 @@ async fn run_ingest(
     fs::create_dir_all(&cache_dir)?;
 
     let client = Client::builder()
-        .user_agent("AmbarMesh-Ingest/0.2 (private-preview)")
-        .timeout(Duration::from_secs(45))
+        .user_agent("AmbarMesh-Ingest/0.3 (+https://ambarmesh.com)")
+        .timeout(Duration::from_secs(60))
         .gzip(true)
         .build()?;
 
     let mut warnings: Vec<String> = Vec::new();
 
-    let (amateur_res, sondes_res, wspr_res) = tokio::join!(
+    // Open native 0.25° ECMWF IFS & NOAA GFS GRIB2 stores
+    let mut ecmwf_store = NativeWindStore::open(&cache_dir, "ecmwf");
+    let mut gfs_store = NativeWindStore::open(&cache_dir, "gfs");
+    ecmwf_store.prune(now_ts);
+    gfs_store.prune(now_ts);
+
+    let (amateur_res, sondes_res, wspr_res, ecmwf_sync, gfs_sync) = tokio::join!(
         fetch_amateur_balloons(&client, now_ts),
         fetch_radiosondes(&client, now_ts),
         fetch_wspr_data(&client),
+        ecmwf_store.sync_recent_steps(&client, now_ts, true),
+        gfs_store.sync_recent_steps(&client, now_ts, false),
     );
 
     let (sh_balloons, sh_amateur_raw) = match amateur_res {
@@ -327,6 +456,48 @@ async fn run_ingest(
         }
     };
 
+    let (ecmwf_fetched, mut ecmwf_cycle_utc) = match ecmwf_sync {
+        Ok(v) => v,
+        Err(e) => {
+            warnings.push(format!("ecmwf_native_grib_err: {}", e));
+            warn!(err = %e, "ECMWF native 0.25° GRIB2 sync failed");
+            (0, None)
+        }
+    };
+    let (gfs_fetched, mut gfs_cycle_utc) = match gfs_sync {
+        Ok(v) => v,
+        Err(e) => {
+            warnings.push(format!("gfs_native_grib_err: {}", e));
+            warn!(err = %e, "NOAA GFS native 0.25° GRIB2 sync failed");
+            (0, None)
+        }
+    };
+
+    let mut jet_valid_utc = None;
+    let mut jet_grid_exported = None;
+    if let Some(nearest_ecmwf) = ecmwf_store.nearest_step_grid(now_ts) {
+        if ecmwf_cycle_utc.is_none() {
+            ecmwf_cycle_utc = Some(nearest_ecmwf.header.cycle_utc.clone());
+        }
+        jet_valid_utc = Some(nearest_ecmwf.header.valid_utc.clone());
+        // Export native 0.25° 250 hPa binary slice (4.15 MB) for ambar-mcp get_jet_stream_point!
+        if let Some(native_jet) = nearest_ecmwf.export_native_jet_250() {
+            native_jet.save_atomic(&out_dir.join("jet_250_native.bin"))?;
+        }
+        // Export explicitly labelled 12° visual grid strictly for globe particle animation!
+        if let Some(visual_grid) = nearest_ecmwf.export_visual_jet_grid(250) {
+            write_json_atomic(&out_dir.join("jet_250.json"), &visual_grid)?;
+            jet_grid_exported = Some(visual_grid);
+        }
+    } else {
+        warnings.push("ecmwf_native_grid_missing".to_string());
+    }
+    if gfs_cycle_utc.is_none() {
+        if let Some(nearest_gfs) = gfs_store.nearest_step_grid(now_ts) {
+            gfs_cycle_utc = Some(nearest_gfs.header.cycle_utc.clone());
+        }
+    }
+
     let sondehub_count_init = sh_balloons.len();
     let wspr_tracks = wspr_bundle
         .as_ref()
@@ -341,84 +512,7 @@ async fn run_ingest(
         warn!(err = %e, "failed to save track history cache");
     }
 
-    // Global 6-hourly 4-level wind cubes (ECMWF + GFS)
-    let ecmwf_cube_path = cache_dir.join("ecmwf_cube_cache.json");
-    let (ecmwf_cube, reqs_e, refreshed_e) = match load_or_fetch_wind_cube(
-        &client,
-        "ecmwf_ifs025",
-        &ecmwf_cube_path,
-        now_ts,
-        cube_ttl_secs,
-        true,
-        allow_rate_wait,
-    )
-    .await
-    {
-        Ok(v) => v,
-        Err(e) => {
-            warnings.push(format!("ecmwf_cube_err: {}", e));
-            (None, 0, false)
-        }
-    };
-
-    let gfs_cube_path = cache_dir.join("gfs_cube_cache.json");
-    let allow_gfs_fetch = !refreshed_e || allow_rate_wait;
-    let (gfs_cube, reqs_g, refreshed_g) = match load_or_fetch_wind_cube(
-        &client,
-        "gfs_seamless",
-        &gfs_cube_path,
-        now_ts,
-        cube_ttl_secs,
-        allow_gfs_fetch,
-        allow_rate_wait,
-    )
-    .await
-    {
-        Ok(v) => v,
-        Err(e) => {
-            warnings.push(format!("gfs_cube_err: {}", e));
-            (None, 0, false)
-        }
-    };
-
-    let mut jet_valid_utc = None;
-    let mut jet_grid_exported = None;
-    if let Some(ref cube) = ecmwf_cube {
-        if let Some(grid) = cube.export_jet_grid(now_ts, 250) {
-            jet_valid_utc = Some(grid.valid_utc.clone());
-            write_json_atomic(&out_dir.join("jet_250.json"), &grid)?;
-            jet_grid_exported = Some(grid);
-        }
-    }
-
-    // Exact upper-air point cache for active balloons (~55 cells, 2h TTL)
-    let mut latest_coords: Vec<(f64, f64)> = Vec::new();
-    for b in &balloons {
-        if let Some(last) = b.points.last() {
-            latest_coords.push((last.lat, last.lon));
-        }
-    }
-    let point_cache_path = cache_dir.join("point_wind_cache.json");
-    let mut point_cache = PointWindCache::load(&point_cache_path);
-    point_cache.prune(now_ts);
-    let (om_cache_hits, om_point_reqs) = if !refreshed_e && !refreshed_g || allow_rate_wait {
-        point_cache
-            .ensure_points(
-                &client,
-                &latest_coords,
-                now_ts,
-                wind_ttl_secs,
-                allow_rate_wait,
-            )
-            .await
-    } else {
-        (0, 0)
-    };
-    if let Err(e) = point_cache.save_atomic(&point_cache_path) {
-        warn!(err = %e, "failed to persist point wind cache");
-    }
-
-    // Build RX lookup table so SondeHub uploader callsigns without uploader_position still get coords!
+    // Build RX lookup table so SondeHub uploader callsigns without uploader_position still get coords
     let rx_stations = wspr_bundle
         .as_ref()
         .map(|w| w.rx_stations.clone())
@@ -428,23 +522,88 @@ async fn run_ingest(
         .map(|r| (r.callsign.to_ascii_uppercase(), (r.lat, r.lon)))
         .collect();
 
-    // Evaluate balloons, enrich uploader coords, classify planetary missions, emit tracks
-    let mut summaries: Vec<BalloonSummary> = Vec::with_capacity(balloons.len());
-    let mut archived_float_tracks: Vec<Vec<TrackPoint>> = Vec::with_capacity(balloons.len());
+    // Two-pass evaluation: sample ALL balloons + sondes against ECMWF first (keeping steps warm in RAM),
+    // compute 48h advection, free ECMWF RAM, then sample ALL against GFS!
+    let mut balloon_ecmwf_last: Vec<Option<WindSample>> = vec![None; balloons.len()];
+    let mut balloon_gfs_last: Vec<Option<WindSample>> = vec![None; balloons.len()];
+    let mut balloon_forecasts: Vec<Vec<ambar_core::model::ForecastPoint>> =
+        vec![Vec::new(); balloons.len()];
+
+    for (bi, b) in balloons.iter_mut().enumerate() {
+        let n_pts = b.points.len();
+        for (idx, pt) in b.points.iter_mut().enumerate() {
+            let e = sample_point_one_model(pt, &mut ecmwf_store);
+            if let Some(ref ew) = e {
+                pt.ecmwf_kt = Some(ew.speed_kt);
+                pt.ecmwf_deg = Some(ew.heading_to_deg);
+                let c = compare_wind(pt.obs_kt, pt.obs_deg, Some(ew.clone()), None);
+                pt.err_ecmwf_kt = c.err_ecmwf_vec_kt;
+            }
+            if idx + 1 == n_pts {
+                balloon_ecmwf_last[bi] = e;
+            }
+        }
+        if let Some(last) = b.points.last() {
+            balloon_forecasts[bi] =
+                ecmwf_store.advect_float_48h(now_ts, last.lat, last.lon, last.alt_m, 48);
+        }
+    }
+    let mut sonde_ecmwf: Vec<Option<WindSample>> = vec![None; sondes.len()];
+    for (si, s) in sondes.iter().enumerate() {
+        if let (Some(wlat), Some(wlon), Some(eval_alt), Some(eval_ts)) =
+            (s.wind_lat, s.wind_lon, s.wind_alt_m, s.wind_ts)
+        {
+            if s.obs_kt.is_some() && s.obs_deg.is_some() {
+                sonde_ecmwf[si] =
+                    ecmwf_store.sample_wind(eval_ts, wlat, wlon, eval_alt, s.wind_pressure_hpa);
+            }
+        }
+    }
+    ecmwf_store.clear_ram();
+
+    for (bi, b) in balloons.iter_mut().enumerate() {
+        let n_pts = b.points.len();
+        for (idx, pt) in b.points.iter_mut().enumerate() {
+            let g = sample_point_one_model(pt, &mut gfs_store);
+            if let Some(ref gw) = g {
+                pt.gfs_kt = Some(gw.speed_kt);
+                pt.gfs_deg = Some(gw.heading_to_deg);
+                let c = compare_wind(pt.obs_kt, pt.obs_deg, None, Some(gw.clone()));
+                pt.err_gfs_kt = c.err_gfs_vec_kt;
+            }
+            if idx + 1 == n_pts {
+                balloon_gfs_last[bi] = g;
+            }
+        }
+    }
+    for (si, s) in sondes.iter_mut().enumerate() {
+        if let (Some(wlat), Some(wlon), Some(eval_alt), Some(eval_ts)) =
+            (s.wind_lat, s.wind_lon, s.wind_alt_m, s.wind_ts)
+        {
+            if s.obs_kt.is_some() && s.obs_deg.is_some() {
+                let g = gfs_store.sample_wind(eval_ts, wlat, wlon, eval_alt, s.wind_pressure_hpa);
+                s.models = compare_wind(s.obs_kt, s.obs_deg, sonde_ecmwf[si].take(), g);
+            }
+        }
+    }
+    gfs_store.clear_ram();
+
+    // Part 1.1 fix: keep each balloon's summary AND points together inside EvaluatedBalloon!
+    let mut evaluated: Vec<EvaluatedBalloon> = Vec::with_capacity(balloons.len());
     let mut valid_track_files: HashSet<String> = HashSet::new();
 
-    for mut b in balloons {
+    for (bi, mut b) in balloons.into_iter().enumerate() {
         if b.points.is_empty() {
             continue;
         }
-        let mut latest_cmp = ModelComparison::default();
-        let n_pts = b.points.len();
-        for (idx, pt) in b.points.iter_mut().enumerate() {
-            let cmp = evaluate_point(pt, &point_cache, ecmwf_cube.as_ref(), gfs_cube.as_ref());
-            if idx + 1 == n_pts {
-                latest_cmp = cmp;
-            }
-        }
+        let last_obs_kt = b.points.last().and_then(|p| p.obs_kt);
+        let last_obs_deg = b.points.last().and_then(|p| p.obs_deg);
+        let latest_cmp = compare_wind(
+            last_obs_kt,
+            last_obs_deg,
+            balloon_ecmwf_last[bi].take(),
+            balloon_gfs_last[bi].take(),
+        );
 
         let cutoff_24h = now_ts - 24 * 3600;
         let mut dist_24h_km = 0.0;
@@ -455,7 +614,6 @@ async fn run_ingest(
         }
 
         let last = b.points.last().unwrap().clone();
-        // Fill missing uploader lat/lon from global WSPR RX index
         for u in &mut b.uploaders {
             if u.lat.is_none() {
                 if let Some(&(rlat, rlon)) = rx_coords.get(&u.callsign.to_ascii_uppercase()) {
@@ -465,6 +623,7 @@ async fn run_ingest(
                 }
             }
         }
+        let top_rx_links = rank_top_rx_links(&b.uploaders);
         let max_rx_km = b
             .max_rx_km
             .into_iter()
@@ -473,10 +632,7 @@ async fn run_ingest(
                 Some(acc.map_or(x, |m| m.max(x)))
             });
 
-        let forecast_48h = ecmwf_cube
-            .as_ref()
-            .map(|c| c.advect_float(now_ts, last.lat, last.lon, last.alt_m, 48))
-            .unwrap_or_default();
+        let forecast_48h = std::mem::take(&mut balloon_forecasts[bi]);
 
         let trail_stride = (b.points.len() / 36).max(1);
         let mut trail: Vec<[f64; 2]> = b
@@ -512,9 +668,14 @@ async fn run_ingest(
                 Some(acc.map_or(x, |m| m.max(x)))
             });
 
+        // Part 4 fix: Require completed global lap (>= 1.0) for "circumnavigator";
+        // otherwise use honest "stratospheric_float"!
         let mut missions = Vec::new();
-        if b.days_aloft.unwrap_or(0) >= 3 || dist_24h_km >= 700.0 || last.alt_m >= 10_500.0 {
+        if est_laps.unwrap_or(0.0) >= 1.0 {
             missions.push("circumnavigator".to_string());
+            missions.push("stratospheric_float".to_string());
+        } else if last.alt_m >= 10_000.0 || b.days_aloft.unwrap_or(0) >= 3 || dist_24h_km >= 700.0 {
+            missions.push("stratospheric_float".to_string());
         }
         if last.obs_kt.unwrap_or(0.0) >= 60.0 {
             missions.push("jet_core".to_string());
@@ -538,13 +699,23 @@ async fn run_ingest(
             generated_utc: generated_utc.clone(),
             points: b.points,
             forecast_48h,
+            forecast_source: Some("ecmwf_ifs_0p25_grib2".to_string()),
+            forecast_grid_spacing_deg: Some(0.25),
+            top_rx_links: top_rx_links.clone(),
         };
         write_json_atomic(&out_dir.join(&track_rel), &track_file)?;
         let fix_count = track_file.points.len();
-        archived_float_tracks.push(track_file.points);
 
         let age_min = ((now_ts - last.ts) / 60).max(0);
-        summaries.push(BalloonSummary {
+        let activity_status = if age_min <= 60 {
+            "live_1h"
+        } else if age_min <= 360 {
+            "recent_6h"
+        } else {
+            "last_24h"
+        };
+
+        let summary = BalloonSummary {
             id: b.id,
             slug: b.slug,
             callsign: b.callsign,
@@ -566,6 +737,8 @@ async fn run_ingest(
             power_dbm: b.power_dbm,
             obs_kt: last.obs_kt,
             obs_deg: last.obs_deg,
+            obs_uncertainty_kt: last.obs_uncertainty_kt,
+            obs_baseline_min: last.obs_baseline_min,
             days_aloft: b.days_aloft,
             est_laps,
             launch_date: b.launch_date,
@@ -576,15 +749,22 @@ async fn run_ingest(
             snr: b.snr,
             frequency_mhz: b.frequency_mhz,
             uploaders: b.uploaders,
+            top_rx_links,
             last_seen_ts: last.ts,
             last_seen_iso: last.iso,
             age_min,
+            activity_status: activity_status.to_string(),
             zone: zone.to_string(),
             sparse_corridor: sparse,
             missions,
             models: latest_cmp,
             track_file: format!("data/{}", track_rel),
             trail,
+        };
+
+        evaluated.push(EvaluatedBalloon {
+            summary,
+            points: track_file.points,
         });
     }
 
@@ -598,88 +778,78 @@ async fn run_ingest(
         }
     }
 
-    // Sort globally: telemetry precision first, then freshness
-    summaries.sort_by(|a, b| {
-        (b.alt_source == "telemetry")
-            .cmp(&(a.alt_source == "telemetry"))
-            .then_with(|| b.last_seen_ts.cmp(&a.last_seen_ts))
-    });
+    // Sort unified struct so each balloon's summary ALWAYS stays paired with its exact points!
+    sort_evaluated_balloons(&mut evaluated);
 
-    // Score radiosondes strictly at their verified 8-15.5 km upper-air fix timestamp & altitude
-    for s in sondes.iter_mut() {
-        let (Some(eval_alt), Some(eval_ts)) = (s.wind_alt_m, s.wind_ts) else {
-            continue;
-        };
-        if s.obs_kt.is_some() && s.obs_deg.is_some() {
-            let e = sample_wind_with_fallback(
-                &point_cache,
-                ecmwf_cube.as_ref(),
-                "ecmwf_ifs025",
-                eval_ts,
-                s.lat,
-                s.lon,
-                eval_alt,
-            );
-            let g = sample_wind_with_fallback(
-                &point_cache,
-                gfs_cube.as_ref(),
-                "gfs_seamless",
-                eval_ts,
-                s.lat,
-                s.lon,
-                eval_alt,
-            );
-            s.models = compare_wind(s.obs_kt, s.obs_deg, e, g);
-        }
-    }
+    let summaries_ref: Vec<&BalloonSummary> = evaluated.iter().map(|e| &e.summary).collect();
+    let summaries_owned: Vec<BalloonSummary> = summaries_ref.iter().map(|s| (*s).clone()).collect();
+    let scoreboard = calc_scoreboard(&summaries_owned, &sondes);
 
-    let scoreboard = calc_scoreboard(&summaries);
-    let wspr_only_count = summaries.iter().filter(|b| b.source == "wspr_live").count();
+    let active_1h_balloons = summaries_owned.iter().filter(|b| b.age_min <= 60).count();
+    let active_6h_balloons = summaries_owned.iter().filter(|b| b.age_min <= 360).count();
+    let balloons_24h = summaries_owned.len();
+    let wspr_only_count = summaries_owned
+        .iter()
+        .filter(|b| b.source == "wspr_live")
+        .count();
     let global_rx_count = wspr_bundle
         .as_ref()
         .map(|w| w.uniq_rx_24h as usize)
         .unwrap_or(rx_stations.len());
 
-    let circ_cnt = summaries
+    let airborne_soundings = sondes.iter().filter(|s| s.airborne).count();
+    let finished_soundings = sondes.len().saturating_sub(airborne_soundings);
+
+    let circ_cnt = summaries_owned
         .iter()
         .filter(|b| b.missions.iter().any(|m| m == "circumnavigator"))
         .count();
-    let div_cnt = summaries
+    let strat_cnt = summaries_owned
+        .iter()
+        .filter(|b| b.missions.iter().any(|m| m == "stratospheric_float"))
+        .count();
+    let div_cnt = summaries_owned
         .iter()
         .filter(|b| b.missions.iter().any(|m| m == "model_divergence"))
         .count()
         + sondes
             .iter()
-            .filter(|s| {
-                s.phase != "burst_float" && s.models.err_ecmwf_vec_kt.unwrap_or(0.0) >= 25.0
-            })
+            .filter(|s| s.models.err_ecmwf_vec_kt.unwrap_or(0.0) >= 12.0)
             .count();
-    let sparse_cnt = summaries.iter().filter(|b| b.sparse_corridor).count()
+    let sparse_cnt = summaries_owned.iter().filter(|b| b.sparse_corridor).count()
         + sondes.iter().filter(|s| s.sparse_corridor).count();
 
     let stats = FleetStats {
-        active_balloons: summaries.len(),
+        active_balloons: active_6h_balloons,
+        active_1h_balloons,
+        active_6h_balloons,
+        balloons_24h,
         sondehub_balloons: sondehub_count_init,
         wspr_only_balloons: wspr_only_count,
         global_sondes_24h: sondes.len(),
+        airborne_soundings,
+        finished_soundings,
         global_wspr_rx_24h: global_rx_count,
         wspr_spots_24h: wspr_bundle.as_ref().map(|w| w.spots_24h).unwrap_or(0),
         missions: MissionCounts {
-            all_nodes: summaries.len() + sondes.len() + rx_stations.len(),
+            all_nodes: balloons_24h + sondes.len() + rx_stations.len(),
             circumnavigators: circ_cnt,
+            stratospheric_floats: strat_cnt,
             model_divergence: div_cnt,
             data_sparse: sparse_cnt,
-            active_soundings: sondes.len(),
+            active_soundings: airborne_soundings,
+            airborne_soundings,
+            finished_soundings,
             rx_mesh: rx_stations.len(),
         },
         scoreboard: scoreboard.clone(),
     };
 
     let fleet = FleetSnapshot {
-        schema_version: 2,
+        schema_version: 3,
         generated_utc: generated_utc.clone(),
         stats,
-        balloons: summaries,
+        balloons: summaries_owned,
         sondes,
     };
 
@@ -690,14 +860,16 @@ async fn run_ingest(
     let rss_kb = read_rss_kb();
 
     // Durable embedded SQLite WAL + daily NDJSON append-only time-series archive
+    // Built directly from `&evaluated` so summary & track points can NEVER misalign!
     let mut archive_stats = None;
     match TimeSeriesArchive::open(&archive_dir) {
         Ok(mut arch) => {
-            let float_inputs: Vec<FloatArchiveInput<'_>> = fleet
-                .balloons
+            let float_inputs: Vec<FloatArchiveInput<'_>> = evaluated
                 .iter()
-                .zip(archived_float_tracks.iter())
-                .map(|(summary, points)| FloatArchiveInput { summary, points })
+                .map(|ev| FloatArchiveInput {
+                    summary: &ev.summary,
+                    points: &ev.points,
+                })
                 .collect();
             match arch.record_ingest(
                 now_ts,
@@ -713,6 +885,7 @@ async fn run_ingest(
                     info!(
                         new_float_obs = rec.new_float_obs,
                         new_sonde_obs = rec.new_sonde_obs,
+                        rejected_jumps = rec.rejected_jumps,
                         new_jet_snapshot = rec.new_jet_snapshot,
                         total_obs = rec.stats.total_obs,
                         ticks = rec.stats.benchmark_ticks,
@@ -750,8 +923,11 @@ async fn run_ingest(
         wspr_spots_24h: fleet.stats.wspr_spots_24h,
         sondehub_amateur_raw: sh_amateur_raw,
         sondehub_sondes_raw: sh_sondes_raw,
-        openmeteo_cache_hits: om_cache_hits,
-        openmeteo_requests: om_point_reqs + reqs_e + reqs_g,
+        openmeteo_cache_hits: ecmwf_store.steps.len() + gfs_store.steps.len(),
+        openmeteo_requests: ecmwf_fetched + gfs_fetched,
+        ecmwf_cycle_utc,
+        gfs_cycle_utc,
+        wind_grid_spacing_deg: Some(0.25),
         jet_grid_valid_utc: jet_valid_utc,
         scoreboard,
         archive: archive_stats,
@@ -760,12 +936,15 @@ async fn run_ingest(
     write_json_atomic(&out_dir.join("status.json"), &status)?;
 
     info!(
-        balloons = fleet.balloons.len(),
-        sondes = fleet.sondes.len(),
+        balloons_24h = fleet.stats.balloons_24h,
+        active_6h = fleet.stats.active_6h_balloons,
+        active_1h = fleet.stats.active_1h_balloons,
+        airborne_sondes = fleet.stats.airborne_soundings,
+        total_sondes_24h = fleet.stats.global_sondes_24h,
         rx = rx_stations.len(),
         ingest_ms = ingest_ms,
         rss_kb = status.rss_kb.unwrap_or(0),
-        "ambar-ingest completed (schema v2)"
+        "ambar-ingest completed (schema v3 · native 0.25° GRIB2)"
     );
     Ok(())
 }
@@ -811,5 +990,121 @@ async fn main() {
     if let Err(e) = res {
         error!(err = %e, "ambar-ingest failed");
         std::process::exit(1);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mk_eval_balloon(
+        id: &str,
+        alt_source: &str,
+        ts: i64,
+        lat: f64,
+        lon: f64,
+    ) -> EvaluatedBalloon {
+        let pt = TrackPoint {
+            ts,
+            iso: format!("t{ts}"),
+            lat,
+            lon,
+            alt_m: 13_000.0,
+            temp_c: None,
+            obs_kt: Some(60.0),
+            obs_deg: Some(90.0),
+            obs_uncertainty_kt: Some(1.2),
+            obs_baseline_min: Some(120.0),
+            obs_from_ts: None,
+            obs_from_lat: None,
+            obs_from_lon: None,
+            pos_precision_km: Some(3.2),
+            ecmwf_kt: Some(58.0),
+            ecmwf_deg: Some(90.0),
+            gfs_kt: Some(59.0),
+            gfs_deg: Some(90.0),
+            err_ecmwf_kt: Some(2.0),
+            err_gfs_kt: Some(1.0),
+            rx_count: Some(5),
+            snr: Some(-18.0),
+        };
+        let summary = BalloonSummary {
+            id: id.into(),
+            slug: id.into(),
+            callsign: id.into(),
+            source: "sondehub".into(),
+            modulation: "WSPR".into(),
+            alt_source: alt_source.into(),
+            hardware_type: None,
+            software_name: None,
+            detail: None,
+            comment: None,
+            locator: latlon_to_maidenhead(lat, lon),
+            lat,
+            lon,
+            alt_m: 13_000.0,
+            pressure_hpa: 165.0,
+            temp_c: None,
+            batt_v: None,
+            sats: None,
+            power_dbm: None,
+            obs_kt: Some(60.0),
+            obs_deg: Some(90.0),
+            obs_uncertainty_kt: Some(1.2),
+            obs_baseline_min: Some(120.0),
+            days_aloft: Some(5),
+            est_laps: Some(0.2),
+            launch_date: None,
+            dist_24h_km: 1500.0,
+            fix_count: 1,
+            rx_count: 5,
+            max_rx_km: None,
+            snr: None,
+            frequency_mhz: None,
+            uploaders: vec![],
+            top_rx_links: vec![],
+            last_seen_ts: ts,
+            last_seen_iso: format!("t{ts}"),
+            age_min: 5,
+            activity_status: "live_1h".into(),
+            zone: planetary_zone(lat, lon).0.into(),
+            sparse_corridor: false,
+            missions: vec!["stratospheric_float".into()],
+            models: ModelComparison::default(),
+            track_file: format!("data/tracks/{id}.json"),
+            trail: vec![[lon, lat]],
+        };
+        EvaluatedBalloon {
+            summary,
+            points: vec![pt],
+        }
+    }
+
+    /// Part 1.1 required regression test:
+    /// Three balloons whose sort order differs from their processing order MUST preserve
+    /// exact 1:1 pairing between each balloon's summary and its own track coordinates!
+    #[test]
+    fn part1_1_three_balloons_preserve_track_ownership_after_sort() {
+        let mut items = vec![
+            // Processed 1st, should sort 3rd (estimated_float)
+            mk_eval_balloon("WSPR-EST", "estimated_float", 1_700_009_000, -33.9, 151.2),
+            // Processed 2nd, should sort 2nd (telemetry, older)
+            mk_eval_balloon("SP0LND-32", "telemetry", 1_700_001_000, 35.7, 139.7),
+            // Processed 3rd, should sort 1st (telemetry, newest)
+            mk_eval_balloon("GOL4", "telemetry", 1_700_005_000, 40.7, -74.0),
+        ];
+        sort_evaluated_balloons(&mut items);
+
+        assert_eq!(items[0].summary.id, "GOL4");
+        assert!((items[0].points[0].lat - 40.7).abs() < 1e-6);
+        assert!((items[0].points[0].lon - (-74.0)).abs() < 1e-6);
+
+        assert_eq!(items[1].summary.id, "SP0LND-32");
+        assert!((items[1].points[0].lat - 35.7).abs() < 1e-6);
+        assert!((items[1].points[0].lon - 139.7).abs() < 1e-6);
+
+        assert_eq!(items[2].summary.id, "WSPR-EST");
+        assert!((items[2].points[0].lat - (-33.9)).abs() < 1e-6);
+        assert!((items[2].points[0].lon - 151.2).abs() < 1e-6);
     }
 }

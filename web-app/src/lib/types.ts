@@ -5,8 +5,12 @@ export interface ModelWind {
   speed_kt: number;
   dir_from_deg: number;
   heading_to_deg: number;
-  temp_c: number;
+  temp_c?: number;
   pressure_hpa: number;
+  source?: string;
+  grid_spacing_deg?: number;
+  cycle_utc?: string;
+  path_averaged?: boolean;
 }
 
 export interface CraftModels {
@@ -39,6 +43,9 @@ export interface Balloon {
   batt_v?: number;
   obs_kt?: number;
   obs_deg?: number;
+  obs_uncertainty_kt?: number;
+  obs_baseline_min?: number;
+  activity_status?: string;
   dist_24h_km?: number;
   fix_count?: number;
   rx_count?: number;
@@ -61,6 +68,7 @@ export interface Sonde {
   manufacturer?: string;
   sonde_type?: string;
   phase?: string;
+  airborne?: boolean;
   locator?: string;
   lat: number;
   lon: number;
@@ -103,9 +111,14 @@ export interface FleetData {
   generated_utc: string;
   stats: {
     active_balloons: number;
+    active_1h_balloons?: number;
+    active_6h_balloons?: number;
+    balloons_24h?: number;
     sondehub_balloons: number;
     wspr_only_balloons: number;
     global_sondes_24h: number;
+    airborne_soundings?: number;
+    finished_soundings?: number;
     global_wspr_rx_24h: number;
     wspr_spots_24h: number;
     missions: {
@@ -118,11 +131,29 @@ export interface FleetData {
     };
     scoreboard: {
       samples: number;
-      ecmwf_mae_kt: number;
-      ecmwf_rmse_kt: number;
-      gfs_mae_kt: number;
-      gfs_rmse_kt: number;
+      unique_crafts?: number;
+      outliers_excluded?: number;
+      ecmwf_mae_kt?: number | null;
+      ecmwf_rmse_kt?: number | null;
+      ecmwf_ci95_kt?: number | null;
+      gfs_mae_kt?: number | null;
+      gfs_rmse_kt?: number | null;
+      gfs_ci95_kt?: number | null;
+      better_model?: string;
       high_error_gt15kt: number;
+      rs41_validation?: {
+        n_sondes: number;
+        outliers_excluded: number;
+        ecmwf_mae_kt?: number | null;
+        ecmwf_rmse_kt?: number | null;
+        ecmwf_ci95_kt?: number | null;
+        gfs_mae_kt?: number | null;
+        gfs_rmse_kt?: number | null;
+        gfs_ci95_kt?: number | null;
+        model_diff_mae_kt?: number | null;
+        better_model: string;
+        published_reference_note: string;
+      } | null;
     };
   };
   balloons: Balloon[];
@@ -132,7 +163,11 @@ export interface FleetData {
 export interface JetGrid {
   generated_utc: string;
   valid_utc: string;
+  cycle_utc?: string;
   model: string;
+  source?: string;
+  grid_spacing_deg?: number;
+  purpose?: string;
   level_hpa: number;
   lat0: number;
   lon0: number;
@@ -147,13 +182,21 @@ export interface JetGrid {
 
 export interface TimeseriesData {
   generated_utc: string;
+  actual_span_hours?: number;
+  actual_span_days?: number;
+  span_label?: string;
+  outliers_excluded_total?: number;
+  methodology_revision_note?: string;
   archive: {
     db_bytes: number;
     total_obs: number;
     float_obs: number;
     sonde_obs: number;
     verified_err_obs: number;
+    outliers_excluded?: number;
     unique_crafts: number;
+    actual_span_hours?: number;
+    span_label?: string;
     benchmark_ticks: number;
     jet_snapshots: number;
     daily_files: number;
@@ -163,10 +206,14 @@ export interface TimeseriesData {
     ts: number;
     iso: string;
     n_obs: number;
-    ecmwf_mae_kt: number;
-    gfs_mae_kt: number;
-    ecmwf_bias_kt: number;
-    gfs_bias_kt: number;
+    unique_crafts?: number;
+    outliers_excluded?: number;
+    ecmwf_mae_kt?: number | null;
+    ecmwf_ci95_kt?: number | null;
+    gfs_mae_kt?: number | null;
+    gfs_ci95_kt?: number | null;
+    ecmwf_bias_kt?: number | null;
+    gfs_bias_kt?: number | null;
     high_err_pct: number;
   }[];
   ticks_24h: {
@@ -186,9 +233,13 @@ export interface TimeseriesData {
     sparse: boolean;
     n_obs: number;
     crafts: number;
-    ecmwf_mae_kt: number;
-    gfs_mae_kt: number;
-    max_err_kt: number;
+    outliers_excluded?: number;
+    ecmwf_mae_kt?: number | null;
+    ecmwf_ci95_kt?: number | null;
+    gfs_mae_kt?: number | null;
+    gfs_ci95_kt?: number | null;
+    better_model?: string;
+    max_err_kt?: number | null;
   }[];
 }
 

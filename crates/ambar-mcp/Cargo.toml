@@ -1,6 +1,6 @@
 [package]
 name = "ambar-mcp"
-description = "Keyless Streamable HTTP MCP server (JSON-RPC 2.0) exposing Ambar Mesh live global upper-air telemetry, ECMWF/GFS wind verification history, HF SDR listeners, and 250 hPa jet stream."
+description = "Keyless Streamable HTTP MCP server (JSON-RPC 2.0) exposing Ambar Mesh live global upper-air telemetry, native 0.25° ECMWF/GFS wind verification history, HF SDR listeners, and 250 hPa jet stream."
 version.workspace = true
 edition.workspace = true
 license.workspace = true
@@ -11,6 +11,7 @@ keywords = ["mcp", "meteorology", "wspr", "radiosonde", "picoballoon"]
 categories = ["science", "web-programming::http-server"]
 
 [dependencies]
+ambar-core = { path = "../ambar-core" }
 axum.workspace = true
 chrono.workspace = true
 clap.workspace = true
