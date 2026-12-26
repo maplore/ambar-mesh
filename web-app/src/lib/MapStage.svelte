@@ -493,7 +493,7 @@
       <span class="coord">{fmtCoord(cursorLat, cursorLon)}</span>
       {#if cursorJet}
         <span class="sep">/</span>
-        <span class="jet-val">JET 250hPa {Math.round(cursorJet.speedKt)} KT · {String(Math.round(cursorJet.dirDeg)).padStart(3, "0")}°</span>
+        <span class="jet-val">JET 250hPa (12° VISUAL) {Math.round(cursorJet.speedKt)} KT · {String(Math.round(cursorJet.dirDeg)).padStart(3, "0")}°</span>
       {/if}
     </div>
     <div class="ms-right">

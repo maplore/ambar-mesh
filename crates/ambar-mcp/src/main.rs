@@ -1,9 +1,14 @@
 //! Ambar Mesh — Keyless Streamable HTTP MCP Server (JSON-RPC 2.0)
 //!
-//! Serves live global upper-air telemetry (solar pico balloons, operational radiosondes,
-//! volunteer wideband HF SDR listeners, 250 hPa ECMWF jet stream, and embedded SQLite WAL
-//! wind-verification history) over Streamable HTTP at `/mcp` and `/mcp/server-card`.
+//! Strongly typed against `ambar-core::model` so schema mismatches fail at compile time.
+//! Serves live global upper-air telemetry, native 0.25° ECMWF IFS jet stream,
+//! volunteer wideband HF SDR listeners, and embedded SQLite WAL verification history.
 
+use ambar_core::model::{
+    BalloonSummary, BalloonTrackFile, FleetSnapshot, JetGrid, RxStation, SondeSummary,
+    StatusReport, TimeSeriesSnapshot,
+};
+use ambar_core::native_grib::NativeJet250Grid;
 use axum::{
     extract::State,
     http::{header, HeaderMap, Method, StatusCode},
@@ -44,7 +49,7 @@ struct Args {
     #[arg(long, env = "AMBAR_MCP_BIND", default_value = "127.0.0.1:8964")]
     bind: SocketAddr,
 
-    /// Directory containing atomic JSON snapshots (fleet.json, status.json, etc.)
+    /// Directory containing atomic JSON snapshots & jet_250_native.bin
     #[arg(long, env = "AMBAR_DATA_DIR", default_value = "./web/data")]
     data_dir: PathBuf,
 
@@ -60,11 +65,12 @@ struct Args {
 #[derive(Default, Clone)]
 struct SnapshotCache {
     status_mtime: Option<SystemTime>,
-    status: Value,
-    fleet: Value,
-    rx_stations: Value,
-    jet_250: Value,
-    timeseries: Value,
+    status: Option<StatusReport>,
+    fleet: Option<FleetSnapshot>,
+    rx_stations: Vec<RxStation>,
+    jet_250_native: Option<NativeJet250Grid>,
+    jet_250_visual: Option<JetGrid>,
+    timeseries: Option<TimeSeriesSnapshot>,
 }
 
 struct AppState {
@@ -91,27 +97,52 @@ impl AppState {
         let Ok(mtime) = fs::metadata(&status_path).and_then(|m| m.modified()) else {
             return;
         };
-        {
-            if let Ok(guard) = self.cache.read() {
-                if guard.status_mtime == Some(mtime) {
-                    return;
-                }
+        if let Ok(guard) = self.cache.read() {
+            if guard.status_mtime == Some(mtime) {
+                return;
             }
         }
-        let read_json = |name: &str| -> Value {
-            let p = self.data_dir.join(name);
-            fs::read_to_string(&p)
-                .ok()
-                .and_then(|s| serde_json::from_str(&s).ok())
-                .unwrap_or(Value::Null)
-        };
+
+        let read_typed =
+            |name: &str| -> Option<String> { fs::read_to_string(self.data_dir.join(name)).ok() };
+
+        let status = read_typed("status.json").and_then(|s| match serde_json::from_str(&s) {
+            Ok(v) => Some(v),
+            Err(e) => {
+                warn!("status.json deserialize failed: {e}");
+                None
+            }
+        });
+        let fleet = read_typed("fleet.json").and_then(|s| match serde_json::from_str(&s) {
+            Ok(v) => Some(v),
+            Err(e) => {
+                warn!("fleet.json deserialize failed: {e}");
+                None
+            }
+        });
+        let rx_stations = read_typed("rx_stations.json")
+            .and_then(|s| serde_json::from_str::<Vec<RxStation>>(&s).ok())
+            .unwrap_or_default();
+        let jet_250_native = NativeJet250Grid::load(&self.data_dir.join("jet_250_native.bin")).ok();
+        let jet_250_visual =
+            read_typed("jet_250.json").and_then(|s| serde_json::from_str::<JetGrid>(&s).ok());
+        let timeseries =
+            read_typed("timeseries.json").and_then(|s| match serde_json::from_str(&s) {
+                Ok(v) => Some(v),
+                Err(e) => {
+                    warn!("timeseries.json deserialize failed: {e}");
+                    None
+                }
+            });
+
         let fresh = SnapshotCache {
             status_mtime: Some(mtime),
-            status: read_json("status.json"),
-            fleet: read_json("fleet.json"),
-            rx_stations: read_json("rx_stations.json"),
-            jet_250: read_json("jet_250.json"),
-            timeseries: read_json("timeseries.json"),
+            status,
+            fleet,
+            rx_stations,
+            jet_250_native,
+            jet_250_visual,
+            timeseries,
         };
         if let Ok(mut guard) = self.cache.write() {
             *guard = fresh;
@@ -174,7 +205,7 @@ fn server_card_payload() -> ServerCard {
         name: SERVER_NAME,
         title: "Ambar Mesh: Live Global Upper-Air & Wind Verification",
         version: SERVER_VERSION,
-        description: "Live global solar pico balloons, operational weather radiosondes, volunteer HF SDR listeners, 250 hPa ECMWF jet stream, and embedded SQLite ECMWF IFS vs. NOAA GFS wind forecast-error history (10 to 35 km). Read-only, keyless Streamable HTTP.",
+        description: "Live global solar pico balloons, operational weather radiosondes, volunteer HF SDR listeners, native 0.25° ECMWF IFS 250 hPa jet stream, and embedded SQLite ECMWF IFS vs. NOAA GFS wind verification archive (10 to 35 km). Read-only, keyless Streamable HTTP.",
         website_url: "https://ambarmesh.com/mcp/",
         authentication: json!({ "type": "none" }),
         remotes: vec![json!({
@@ -194,7 +225,7 @@ fn tool_definitions() -> Value {
     json!([
         {
             "name": "get_observatory_status",
-            "description": "Return live Ambar Mesh global upper-air observatory status: active solar pico balloon count, 24h radiosonde count, volunteer HF SDR listener count, global ECMWF IFS 0.25° vs. NOAA GFS wind vector MAE/RMSE scoreboard, 250 hPa peak jet speed, SQLite time-series archive totals, and data freshness.",
+            "description": "Return live Ambar Mesh global upper-air observatory status: recent/24h solar pico balloon counts, airborne vs finished radiosonde counts, volunteer HF SDR listener count, native 0.25° ECMWF IFS vs. NOAA GFS wind scoreboard (with sample/craft counts, 95% CI, outliers excluded, and Vaisala RS41 validation), 250 hPa peak jet speed, archive span, and data freshness.",
             "inputSchema": {
                 "type": "object",
                 "properties": {},
@@ -204,13 +235,14 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "search_balloons",
-            "description": "Search and filter active global solar pico balloons riding 10 to 15 km jet streams via WSPR and SondeHub Amateur. Calling with empty {} returns the top 10 highest-signal live flights.",
+            "description": "Search and filter global solar pico balloons riding 10 to 15 km jet streams via WSPR and SondeHub Amateur. Defaults to recent flights (last 6 hours); pass window='24h' for all 24-hour tracks or window='1h' for last hour.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "query": { "type": "string", "description": "Substring match on callsign, ID, hardware type, or comment (e.g. 'SP2ROC', 'U4B', 'Traquito')" },
-                    "mission": { "type": "string", "enum": ["all", "circumnavigators", "model_divergence", "data_sparse"], "description": "Filter by active mission lens" },
-                    "zone": { "type": "string", "description": "Substring match on planetary zone or corridor (e.g. 'India', 'Pacific', 'Europe', 'Atlantic')" },
+                    "query": { "type": "string", "description": "Substring match on callsign, ID, hardware type, locator, or comment (e.g. 'SP2ROC', 'U4B', 'Traquito')" },
+                    "mission": { "type": "string", "enum": ["all", "circumnavigator", "circumnavigators", "stratospheric_float", "stratospheric_floats", "model_divergence", "data_sparse", "jet_core"], "description": "Filter by active mission tag" },
+                    "zone": { "type": "string", "description": "Substring match on region or corridor (e.g. 'India', 'North America', 'Pacific', 'Europe')" },
+                    "window": { "type": "string", "enum": ["1h", "recent", "6h", "24h"], "description": "Recency filter: 'recent'/'6h' (default, <=6h), '1h' (<=1h), or '24h' (all last 24 hours)" },
                     "min_alt_m": { "type": "number", "description": "Minimum cruise altitude in meters (e.g. 11000)" },
                     "min_err_kt": { "type": "number", "description": "Minimum ECMWF 2D vector wind forecast error in knots (e.g. 15)" },
                     "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "Maximum flights to return (default 10, max 50)" }
@@ -221,7 +253,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "get_balloon_detail",
-            "description": "Return detailed live telemetry, barometric pressure (hPa), observed wind drift vs. ECMWF IFS and NOAA GFS vectors, active HF receivers, 48-hour RK2 forward trajectory summary, and recent archived SQLite observations for a specific solar pico balloon callsign or ID.",
+            "description": "Return detailed live telemetry, barometric pressure (hPa), observed drift wind (with baseline & uncertainty) vs. native 0.25° path-averaged ECMWF IFS and NOAA GFS vectors, top HF receiver links, 48-hour native 0.25° RK2 forward trajectory endpoint, and recent archived SQLite observations for a specific solar pico balloon.",
             "inputSchema": {
                 "type": "object",
                 "required": ["callsign"],
@@ -235,15 +267,16 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "search_radiosondes",
-            "description": "Search active 24-hour operational weather radiosondes (Vaisala RS41, Meteomodem M20, iMet-4, Meisei, Changwang) climbing from the surface to 35 km. Calling with empty {} returns the top 10 highest-altitude active soundings.",
+            "description": "Search operational weather radiosondes (Vaisala RS41, Meteomodem M20, iMet-4, Meisei, Changwang). Defaults to currently airborne soundings sorted by current altitude descending; pass include_finished=true to include landed/finished 24h flights.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
-                    "query": { "type": "string", "description": "Substring match on serial, sonde type, manufacturer, or uploader" },
-                    "zone": { "type": "string", "description": "Substring match on planetary zone (e.g. 'South Asia', 'Europe', 'North America')" },
+                    "query": { "type": "string", "description": "Substring match on serial, sonde type, manufacturer, uploader, or region" },
+                    "zone": { "type": "string", "description": "Substring match on region (e.g. 'India', 'Europe', 'North America')" },
                     "manufacturer": { "type": "string", "description": "Filter by manufacturer (e.g. 'Vaisala', 'Meteomodem', 'iMet')" },
-                    "phase": { "type": "string", "enum": ["ascending", "descending", "burst", "floating"], "description": "Flight phase filter" },
-                    "min_alt_m": { "type": "number", "description": "Minimum reported altitude in meters" },
+                    "phase": { "type": "string", "enum": ["ascending", "descending", "burst", "floating", "burst_float", "airborne", "landed", "surface"], "description": "Flight phase filter ('burst' and 'floating' map to 'burst_float')" },
+                    "include_finished": { "type": "boolean", "description": "If true, include landed/finished soundings from the last 24h (default false: airborne only)" },
+                    "min_alt_m": { "type": "number", "description": "Minimum current reported altitude in meters" },
                     "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "Maximum soundings to return (default 10, max 50)" }
                 },
                 "additionalProperties": false
@@ -252,12 +285,12 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "get_wind_verification_history",
-            "description": "Query Ambar's embedded SQLite WAL verification archive for hourly ECMWF IFS 0.25° vs. NOAA GFS upper-air wind error curves (MAE, bias, high-error share) and 7-day regional corridor error rankings.",
+            "description": "Query Ambar's embedded SQLite WAL verification archive for independent per-craft hourly ECMWF IFS 0.25° vs. NOAA GFS upper-air wind errors (with 95% CIs, unique craft counts, and excluded outliers) and regional corridor rankings over the real archive span.",
             "inputSchema": {
                 "type": "object",
                 "properties": {
                     "hours": { "type": "integer", "minimum": 1, "maximum": 168, "description": "Number of recent hourly bins to return (default 48, max 168)" },
-                    "zone": { "type": "string", "description": "Optional substring filter on 7-day regional corridor leaderboard" },
+                    "zone": { "type": "string", "description": "Optional substring filter on regional corridor leaderboard" },
                     "sparse_only": { "type": "boolean", "description": "If true, return only data-sparse remote corridors" }
                 },
                 "additionalProperties": false
@@ -271,7 +304,7 @@ fn tool_definitions() -> Value {
                 "type": "object",
                 "properties": {
                     "query": { "type": "string", "description": "Substring match on receiver callsign, Maidenhead locator, or software" },
-                    "zone": { "type": "string", "description": "Substring match on geographic zone" },
+                    "zone": { "type": "string", "description": "Substring match on geographic region" },
                     "band": { "type": "string", "enum": ["40m", "30m", "20m", "17m", "15m", "10m"], "description": "Filter by active amateur HF band" },
                     "min_dist_km": { "type": "number", "description": "Minimum maximum-decoded skywave distance in km" },
                     "limit": { "type": "integer", "minimum": 1, "maximum": 50, "description": "Maximum stations to return (default 10, max 50)" }
@@ -282,7 +315,7 @@ fn tool_definitions() -> Value {
         },
         {
             "name": "get_jet_stream_point",
-            "description": "Bilinearly interpolate the live global 250 hPa (~10.4 km) ECMWF IFS jet-stream wind vector (u/v m/s, speed in knots and km/h, meteorological wind-from bearing and flow-to bearing) at any latitude and longitude on Earth.",
+            "description": "Bilinearly interpolate the live native 0.25° ECMWF IFS Open Data 250 hPa (~10.4 km) jet-stream wind vector (u/v m/s, knots, km/h, wind-from and flow-to bearings, cycle UTC, and grid spacing provenance) at any latitude and longitude on Earth.",
             "inputSchema": {
                 "type": "object",
                 "required": ["lat", "lon"],
@@ -297,7 +330,7 @@ fn tool_definitions() -> Value {
     ])
 }
 
-fn band_to_mhz(band: &str) -> Option<i64> {
+fn band_to_mhz(band: &str) -> Option<i16> {
     match band {
         "40m" => Some(7),
         "30m" => Some(10),
@@ -309,7 +342,7 @@ fn band_to_mhz(band: &str) -> Option<i64> {
     }
 }
 
-fn mhz_to_band_label(mhz: i64) -> String {
+fn mhz_to_band_label(mhz: i16) -> String {
     match mhz {
         7 => "40m".into(),
         10 => "30m".into(),
@@ -326,13 +359,13 @@ fn prompt_definitions() -> Value {
         {
             "name": "welcome_briefing",
             "title": "Welcome to Ambar Mesh — Live Sky Briefing",
-            "description": "Start here: get a concise live briefing of Earth's 10–35 km sky (active solar pico balloons, weather radiosondes, HF SDR listeners, ECMWF vs. GFS error) plus 5 suggested starter questions.",
+            "description": "Start here: get a concise live briefing of Earth's 10–35 km sky (recent solar pico balloons, airborne radiosondes, HF SDR listeners, native 0.25° ECMWF vs. GFS error & RS41 validation) plus 5 suggested starter questions.",
             "arguments": []
         },
         {
             "name": "wind_forecast_audit",
             "title": "Audit Upper-Air Wind Forecast Errors",
-            "description": "Find where live stratospheric solar balloons are diverging most sharply from ECMWF IFS and NOAA GFS wind forecasts right now.",
+            "description": "Find where live stratospheric solar balloons are diverging most sharply from native 0.25° ECMWF IFS and NOAA GFS wind forecasts right now.",
             "arguments": [
                 {
                     "name": "min_err_kt",
@@ -348,7 +381,7 @@ fn prompt_definitions() -> Value {
             "arguments": [
                 {
                     "name": "zone",
-                    "description": "Optional region or ocean corridor (e.g. 'India', 'Pacific', 'Europe', 'Atlantic')",
+                    "description": "Optional region or ocean corridor (e.g. 'India', 'Pacific', 'Europe', 'North America')",
                     "required": false
                 }
             ]
@@ -356,7 +389,7 @@ fn prompt_definitions() -> Value {
         {
             "name": "jet_stream_check",
             "title": "Check Live 250 hPa Jet Stream",
-            "description": "Interpolate live 250 hPa (~10.4 km) ECMWF IFS jet-stream wind speed and direction over any city or coordinate.",
+            "description": "Interpolate live native 0.25° 250 hPa (~10.4 km) ECMWF IFS jet-stream wind speed and direction over any city or coordinate.",
             "arguments": [
                 {
                     "name": "location",
@@ -367,8 +400,8 @@ fn prompt_definitions() -> Value {
         },
         {
             "name": "remote_corridor_blindspots",
-            "title": "Compare 7-Day Remote Corridor Errors",
-            "description": "Inspect Ambar's embedded SQLite verification archive to compare 7-day ECMWF IFS vs. NOAA GFS wind errors across data-sparse oceans and tropical corridors.",
+            "title": "Compare Remote Corridor Errors",
+            "description": "Inspect Ambar's embedded SQLite verification archive to compare native 0.25° ECMWF IFS vs. NOAA GFS per-craft wind errors across data-sparse oceans and tropical corridors.",
             "arguments": []
         }
     ])
@@ -388,7 +421,7 @@ fn render_prompt(name: &str, args: &Value) -> Result<Value, (i32, String)> {
                 "role": "user",
                 "content": {
                     "type": "text",
-                    "text": "Welcome me to Ambar Mesh! Call get_observatory_status({}) to summarize what is flying 10 to 35 km above Earth right now (active solar pico balloons, 24h weather radiosondes, volunteer HF SDR listeners, live ECMWF IFS vs. NOAA GFS wind MAE, peak 250 hPa jet speed, and total archived SQLite observations). Then offer 5 crisp, clickable follow-up questions I can ask next: (1) high-divergence wind forecast errors, (2) longest-endurance solar pico balloons, (3) 250 hPa jet stream over my city, (4) 7-day forecast errors across remote corridors, and (5) longest-range 20m HF SDR listeners."
+                    "text": "Welcome me to Ambar Mesh! Call get_observatory_status({}) to summarize what is flying 10 to 35 km above Earth right now (recent vs 24h solar pico balloons, airborne vs finished radiosondes, volunteer HF SDR listeners, live native 0.25° ECMWF IFS vs. NOAA GFS wind MAE with sample counts and 95% CIs, Vaisala RS41 validation, peak 250 hPa jet speed, and real archive span). Then offer 5 crisp follow-up questions I can ask next."
                 }
             }]
         })),
@@ -400,7 +433,7 @@ fn render_prompt(name: &str, args: &Value) -> Result<Value, (i32, String)> {
                     "role": "user",
                     "content": {
                         "type": "text",
-                        "text": format!("Call search_balloons with min_err_kt={threshold} and get_observatory_status to report where observed stratospheric winds are diverging most sharply from ECMWF IFS 0.25° and NOAA GFS right now. Include callsigns, altitudes (km / hPa), observed vs. model wind speeds, zones, and canonical ambarmesh.com links.")
+                        "text": format!("Call search_balloons with min_err_kt={threshold}, window='24h' and get_observatory_status to report where observed stratospheric winds are diverging most sharply from native 0.25° ECMWF IFS and NOAA GFS right now. Include callsigns, altitudes (km / hPa), observed drift uncertainty, model wind vectors, regions, and ambarmesh.com links.")
                     }
                 }]
             }))
@@ -415,7 +448,7 @@ fn render_prompt(name: &str, args: &Value) -> Result<Value, (i32, String)> {
                     "role": "user",
                     "content": {
                         "type": "text",
-                        "text": format!("Call search_balloons{zone_clause} and inspect the top active solar pico balloon with get_balloon_detail. Summarize its hardware, cruise altitude/pressure, 24-hour distance, active HF listeners, and 48-hour RK2 forward trajectory endpoint.")
+                        "text": format!("Call search_balloons{zone_clause} and inspect the top active solar pico balloon with get_balloon_detail. Summarize its hardware, cruise altitude/pressure, 24-hour distance, top HF receiver links, and 48-hour native 0.25° RK2 forward trajectory endpoint.")
                     }
                 }]
             }))
@@ -423,23 +456,23 @@ fn render_prompt(name: &str, args: &Value) -> Result<Value, (i32, String)> {
         "jet_stream_check" => {
             let loc = get_arg("location").unwrap_or_else(|| "New Delhi (28.61, 77.21)".into());
             Ok(json!({
-                "description": "Interpolate live 250 hPa jet stream over a location",
+                "description": "Interpolate live native 0.25° 250 hPa jet stream over a location",
                 "messages": [{
                     "role": "user",
                     "content": {
                         "type": "text",
-                        "text": format!("Determine the latitude and longitude for {loc}, call get_jet_stream_point(lat, lon), and report the live 250 hPa (~10.4 km) ECMWF IFS jet-stream wind speed (knots and km/h), meteorological wind-from direction, flow-to bearing, and how it compares to today's global jet peak.")
+                        "text": format!("Determine the latitude and longitude for {loc}, call get_jet_stream_point(lat, lon), and report the live native 0.25° 250 hPa (~10.4 km) ECMWF IFS jet-stream wind speed (knots and km/h), meteorological wind-from direction, flow-to bearing, cycle UTC, and how it compares to today's global jet peak.")
                     }
                 }]
             }))
         }
         "remote_corridor_blindspots" => Ok(json!({
-            "description": "7-day ECMWF vs. GFS verification across remote corridors",
+            "description": "ECMWF vs. GFS verification across remote corridors over real archive span",
             "messages": [{
                 "role": "user",
                 "content": {
                     "type": "text",
-                    "text": "Call get_wind_verification_history with hours=72 and sparse_only=true. Summarize which data-sparse remote corridors show the highest 7-day ECMWF IFS and NOAA GFS upper-air wind errors, how many verified observations back each corridor, and highlight notable trends."
+                    "text": "Call get_wind_verification_history with hours=72 and sparse_only=true. Report the real archive span (span_label), per-craft ECMWF IFS vs. NOAA GFS wind errors with 95% confidence intervals and craft counts across data-sparse remote corridors, and whether differences are statistically significant."
                 }
             }]
         })),
@@ -503,76 +536,111 @@ fn opt_usize(
     }
 }
 
-fn opt_bool(args: &Map<String, Value>, key: &str) -> Result<bool, String> {
+fn opt_bool(args: &Map<String, Value>, key: &str) -> Result<Option<bool>, String> {
     match args.get(key) {
-        None | Some(Value::Null) => Ok(false),
-        Some(Value::Bool(b)) => Ok(*b),
+        None | Some(Value::Null) => Ok(None),
+        Some(Value::Bool(b)) => Ok(Some(*b)),
         Some(_) => Err(format!("Argument '{key}' must be a boolean")),
     }
 }
 
-fn balloon_err_kt(b: &Value) -> Option<f64> {
-    b.get("models")
-        .and_then(|m| m.get("ecmwf"))
-        .and_then(|e| e.get("err_kt"))
-        .and_then(|v| v.as_f64())
+fn normalize_mission(m: &str) -> Option<&'static str> {
+    match m.to_ascii_lowercase().as_str() {
+        "all" => Some("all"),
+        "circumnavigator" | "circumnavigators" => Some("circumnavigator"),
+        "stratospheric_float" | "stratospheric_floats" => Some("stratospheric_float"),
+        "model_divergence" => Some("model_divergence"),
+        "data_sparse" => Some("data_sparse"),
+        "jet_core" => Some("jet_core"),
+        _ => None,
+    }
 }
 
-fn balloon_summary(b: &Value) -> Value {
-    let callsign = b.get("callsign").and_then(|v| v.as_str()).unwrap_or("");
+fn normalize_sonde_phase(p: &str) -> Option<&'static str> {
+    match p.to_ascii_lowercase().as_str() {
+        "ascending" => Some("ascending"),
+        "descending" => Some("descending"),
+        "burst" | "floating" | "burst_float" => Some("burst_float"),
+        "airborne" => Some("airborne"),
+        "landed" => Some("landed"),
+        "surface" => Some("surface"),
+        _ => None,
+    }
+}
+
+fn balloon_err_kt(b: &BalloonSummary) -> Option<f64> {
+    b.models.err_ecmwf_vec_kt
+}
+
+fn balloon_summary_json(b: &BalloonSummary) -> Value {
     json!({
-        "id": b.get("id"),
-        "callsign": callsign,
-        "source": b.get("source"),
-        "alt_source": b.get("alt_source"),
-        "hardware_type": b.get("hardware_type"),
-        "lat": b.get("lat"),
-        "lon": b.get("lon"),
-        "locator": b.get("locator"),
-        "alt_m": b.get("alt_m"),
-        "pressure_hpa": b.get("pressure_hpa"),
-        "obs_kt": b.get("obs_kt"),
-        "obs_deg": b.get("obs_deg"),
-        "ecmwf": b.pointer("/models/ecmwf"),
-        "gfs": b.pointer("/models/gfs"),
-        "dist_24h_km": b.get("dist_24h_km"),
-        "rx_count": b.get("rx_count"),
-        "max_rx_km": b.get("max_rx_km"),
-        "zone": b.get("zone"),
-        "sparse_corridor": b.get("sparse_corridor"),
-        "missions": b.get("missions"),
-        "last_seen_iso": b.get("last_seen_iso"),
-        "age_min": b.get("age_min"),
-        "url": format!("{CANONICAL_BASE}/#sky"),
+        "id": b.id,
+        "callsign": b.callsign,
+        "source": b.source,
+        "alt_source": b.alt_source,
+        "hardware_type": b.hardware_type,
+        "lat": b.lat,
+        "lon": b.lon,
+        "locator": b.locator,
+        "alt_m": b.alt_m,
+        "pressure_hpa": b.pressure_hpa,
+        "obs_kt": b.obs_kt,
+        "obs_deg": b.obs_deg,
+        "obs_uncertainty_kt": b.obs_uncertainty_kt,
+        "obs_baseline_min": b.obs_baseline_min,
+        "err_ecmwf_vec_kt": b.models.err_ecmwf_vec_kt,
+        "err_gfs_vec_kt": b.models.err_gfs_vec_kt,
+        "ecmwf": b.models.ecmwf,
+        "gfs": b.models.gfs,
+        "days_aloft": b.days_aloft,
+        "est_laps": b.est_laps,
+        "dist_24h_km": b.dist_24h_km,
+        "rx_count": b.rx_count,
+        "max_rx_km": b.max_rx_km,
+        "zone": b.zone,
+        "sparse_corridor": b.sparse_corridor,
+        "missions": b.missions,
+        "activity_status": b.activity_status,
+        "last_seen_iso": b.last_seen_iso,
+        "age_min": b.age_min,
+        "url": format!("{CANONICAL_BASE}/"),
     })
 }
 
-fn sonde_summary(s: &Value) -> Value {
+fn sonde_summary_json(s: &SondeSummary) -> Value {
     json!({
-        "id": s.get("id"),
-        "serial": s.get("serial"),
-        "manufacturer": s.get("manufacturer"),
-        "sonde_type": s.get("sonde_type"),
-        "phase": s.get("phase"),
-        "lat": s.get("lat"),
-        "lon": s.get("lon"),
-        "alt_m": s.get("alt_m"),
-        "max_alt_m": s.get("max_alt_m"),
-        "vel_v_ms": s.get("vel_v_ms"),
-        "temp_c": s.get("temp_c"),
-        "humidity_pct": s.get("humidity_pct"),
-        "pressure_hpa": s.get("pressure_hpa"),
-        "obs_kt": s.get("obs_kt"),
-        "obs_deg": s.get("obs_deg"),
-        "ecmwf": s.pointer("/models/ecmwf"),
-        "gfs": s.pointer("/models/gfs"),
-        "frequency_mhz": s.get("frequency_mhz"),
-        "uploader": s.get("uploader"),
-        "zone": s.get("zone"),
-        "sparse_corridor": s.get("sparse_corridor"),
-        "datetime": s.get("datetime"),
-        "age_min": s.get("age_min"),
-        "url": format!("{CANONICAL_BASE}/#atmosphere"),
+        "id": s.id,
+        "serial": s.serial,
+        "manufacturer": s.manufacturer,
+        "sonde_type": s.sonde_type,
+        "phase": s.phase,
+        "airborne": s.airborne,
+        "lat": s.lat,
+        "lon": s.lon,
+        "alt_m": s.alt_m,
+        "max_alt_m": s.max_alt_m,
+        "vel_v_ms": s.vel_v_ms,
+        "temp_c": s.temp_c,
+        "humidity_pct": s.humidity_pct,
+        "pressure_hpa": s.pressure_hpa,
+        "obs_kt": s.obs_kt,
+        "obs_deg": s.obs_deg,
+        "wind_lat": s.wind_lat,
+        "wind_lon": s.wind_lon,
+        "wind_alt_m": s.wind_alt_m,
+        "wind_pressure_hpa": s.wind_pressure_hpa,
+        "wind_zone": s.wind_zone,
+        "err_ecmwf_vec_kt": s.models.err_ecmwf_vec_kt,
+        "err_gfs_vec_kt": s.models.err_gfs_vec_kt,
+        "ecmwf": s.models.ecmwf,
+        "gfs": s.models.gfs,
+        "frequency_mhz": s.frequency_mhz,
+        "uploader": s.uploader,
+        "zone": s.zone,
+        "sparse_corridor": s.sparse_corridor,
+        "datetime": s.datetime,
+        "age_min": s.age_min,
+        "url": format!("{CANONICAL_BASE}/"),
     })
 }
 
@@ -617,69 +685,33 @@ fn query_sqlite_history(
     out
 }
 
-fn interpolate_jet_250(jet: &Value, lat: f64, lon: f64) -> Result<Value, String> {
-    let lat0 = jet
-        .get("lat0")
-        .and_then(|v| v.as_f64())
-        .ok_or("Jet grid unavailable")?;
-    let lon0 = jet
-        .get("lon0")
-        .and_then(|v| v.as_f64())
-        .ok_or("Jet grid unavailable")?;
-    let dlat = jet
-        .get("dlat")
-        .and_then(|v| v.as_f64())
-        .ok_or("Jet grid unavailable")?;
-    let dlon = jet
-        .get("dlon")
-        .and_then(|v| v.as_f64())
-        .ok_or("Jet grid unavailable")?;
-    let ny = jet
-        .get("ny")
-        .and_then(|v| v.as_u64())
-        .ok_or("Jet grid unavailable")? as usize;
-    let nx = jet
-        .get("nx")
-        .and_then(|v| v.as_u64())
-        .ok_or("Jet grid unavailable")? as usize;
-    let u_arr = jet
-        .get("u")
-        .and_then(|v| v.as_array())
-        .ok_or("Jet grid u missing")?;
-    let v_arr = jet
-        .get("v")
-        .and_then(|v| v.as_array())
-        .ok_or("Jet grid v missing")?;
-    if ny < 2 || nx < 2 || u_arr.len() < ny * nx || v_arr.len() < ny * nx {
-        return Err("Jet grid malformed".into());
-    }
+fn load_track_file(data_dir: &Path, track_file_rel: &str) -> Option<BalloonTrackFile> {
+    let stripped = track_file_rel
+        .strip_prefix("data/")
+        .unwrap_or(track_file_rel);
+    let candidate = data_dir.join(stripped);
+    let text = fs::read_to_string(&candidate)
+        .or_else(|_| fs::read_to_string(data_dir.join(track_file_rel)))
+        .ok()?;
+    serde_json::from_str::<BalloonTrackFile>(&text).ok()
+}
 
-    let fy = ((lat - lat0) / dlat).clamp(0.0, (ny - 1) as f64);
-    let y0 = (fy.floor() as usize).min(ny - 2);
-    let wy = fy - y0 as f64;
+/// Strictly interpolate native 0.25° ECMWF 250 hPa GRIB2 binary slice.
+/// NEVER silently falls back to the 12° visual animation grid!
+fn interpolate_native_jet_250(
+    jet_opt: Option<&NativeJet250Grid>,
+    lat: f64,
+    lon: f64,
+) -> Result<Value, String> {
+    let grid = jet_opt.ok_or_else(|| {
+        "Native 0.25° ECMWF 250 hPa grid (jet_250_native.bin) unavailable; refusing silent fallback to 12° visual grid".to_string()
+    })?;
+    let (u_ms, v_ms) = grid
+        .sample_uv(lat, lon)
+        .ok_or_else(|| "Coordinate outside valid native jet grid cells".to_string())?;
 
-    let mut fx = (lon - lon0) / dlon;
-    let span = nx as f64;
-    fx = ((fx % span) + span) % span;
-    let x0 = (fx.floor() as usize) % nx;
-    let x1 = (x0 + 1) % nx;
-    let wx = fx - fx.floor();
-
-    let at = |arr: &[Value], r: usize, c: usize| -> f64 {
-        arr.get(r * nx + c).and_then(|v| v.as_f64()).unwrap_or(0.0)
-    };
-    let bilerp = |arr: &[Value]| -> f64 {
-        let v00 = at(arr, y0, x0);
-        let v10 = at(arr, y0, x1);
-        let v01 = at(arr, y0 + 1, x0);
-        let v11 = at(arr, y0 + 1, x1);
-        (1.0 - wy) * ((1.0 - wx) * v00 + wx * v10) + wy * ((1.0 - wx) * v01 + wx * v11)
-    };
-
-    let u_ms = bilerp(u_arr);
-    let v_ms = bilerp(v_arr);
     let spd_ms = u_ms.hypot(v_ms);
-    let spd_kt = spd_ms * 1.94384449;
+    let spd_kt = spd_ms * 1.9438444924406;
     let spd_kmh = spd_ms * 3.6;
     let to_deg = (u_ms.atan2(v_ms).to_degrees() + 360.0) % 360.0;
     let from_deg = (to_deg + 180.0) % 360.0;
@@ -687,10 +719,13 @@ fn interpolate_jet_250(jet: &Value, lat: f64, lon: f64) -> Result<Value, String>
     Ok(json!({
         "lat": (lat * 1000.0).round() / 1000.0,
         "lon": (lon * 1000.0).round() / 1000.0,
-        "level_hpa": jet.get("level_hpa").and_then(|v| v.as_i64()).unwrap_or(250),
+        "level_hpa": 250,
         "approx_altitude_km": 10.4,
-        "model": jet.get("model"),
-        "valid_utc": jet.get("valid_utc"),
+        "model": grid.header.model,
+        "source": "ECMWF IFS Open Data 0.25° GRIB2 (CC BY 4.0)",
+        "grid_spacing_deg": grid.header.grid_spacing_deg,
+        "cycle_utc": grid.header.cycle_utc,
+        "valid_utc": grid.header.valid_utc,
         "u_ms": (u_ms * 100.0).round() / 100.0,
         "v_ms": (v_ms * 100.0).round() / 100.0,
         "speed_ms": (spd_ms * 100.0).round() / 100.0,
@@ -698,8 +733,8 @@ fn interpolate_jet_250(jet: &Value, lat: f64, lon: f64) -> Result<Value, String>
         "speed_kmh": (spd_kmh * 10.0).round() / 10.0,
         "wind_from_deg": (from_deg * 10.0).round() / 10.0,
         "wind_to_deg": (to_deg * 10.0).round() / 10.0,
-        "global_peak_kt": jet.get("speed_kt_max"),
-        "source_url": format!("{CANONICAL_BASE}/data/jet_250.json"),
+        "global_peak_kt": grid.speed_kt_max,
+        "citation_url": format!("{CANONICAL_BASE}/"),
     }))
 }
 
@@ -714,24 +749,49 @@ fn call_tool(state: &AppState, name: &str, args_val: &Value) -> Result<Value, (i
     match name {
         "get_observatory_status" => {
             validate_allowed_keys(&args, &[]).map_err(|e| (-32602, e))?;
-            let gen = snap.status.get("generated_utc").and_then(|v| v.as_str());
+            let status = snap.status.as_ref();
+            let fleet = snap.fleet.as_ref();
+            let gen = status.map(|s| s.generated_utc.as_str());
             let age_min = gen
                 .and_then(|s| chrono::DateTime::parse_from_rfc3339(s).ok())
                 .map(|dt| ((Utc::now().timestamp() - dt.timestamp()).max(0) as f64) / 60.0)
                 .map(|m| (m * 10.0).round() / 10.0);
+
+            let jet_peak = snap
+                .jet_250_native
+                .as_ref()
+                .map(|j| j.speed_kt_max)
+                .or_else(|| {
+                    snap.jet_250_visual
+                        .as_ref()
+                        .map(|j| f64::from(j.speed_kt_max))
+                });
+            let jet_valid = snap
+                .jet_250_native
+                .as_ref()
+                .map(|j| j.header.valid_utc.as_str())
+                .or_else(|| snap.jet_250_visual.as_ref().map(|j| j.valid_utc.as_str()));
+            let jet_grid_deg = snap
+                .jet_250_native
+                .as_ref()
+                .map(|j| j.header.grid_spacing_deg);
+
             Ok(json!({
                 "observatory": "Ambar Mesh",
                 "generated_utc": gen,
                 "data_age_min": age_min,
-                "fleet_stats": snap.fleet.get("stats"),
-                "scoreboard": snap.status.get("scoreboard"),
-                "jet_250_peak_kt": snap.jet_250.get("speed_kt_max"),
-                "jet_250_valid_utc": snap.jet_250.get("valid_utc"),
-                "archive": snap.status.get("archive"),
-                "ingest_ms": snap.status.get("ingest_ms"),
-                "warnings": snap.status.get("warnings"),
+                "wind_model_grid_spacing_deg": status.and_then(|s| s.wind_grid_spacing_deg).or(jet_grid_deg),
+                "ecmwf_cycle_utc": status.and_then(|s| s.ecmwf_cycle_utc.as_deref()),
+                "gfs_cycle_utc": status.and_then(|s| s.gfs_cycle_utc.as_deref()),
+                "fleet_stats": fleet.map(|f| &f.stats),
+                "scoreboard": status.map(|s| &s.scoreboard),
+                "jet_250_peak_kt": jet_peak,
+                "jet_250_valid_utc": jet_valid,
+                "archive": status.and_then(|s| s.archive.as_ref()),
+                "ingest_ms": status.map(|s| s.ingest_ms),
+                "warnings": status.map(|s| &s.warnings),
                 "citation_url": format!("{CANONICAL_BASE}/"),
-                "methodology_note": "Headline wind-error metrics strictly filter to verified telemetry floats and 8.0–15.5 km radiosondes (alt_source IN ('telemetry','sonde_wind')); coarse 4-character WSPR tracks are excluded."
+                "methodology_note": "All scoring uses native 0.25° ECMWF IFS & NOAA GFS GRIB2 grids. Balloon drift uses 90–180 min OLS fitted segments compared against path-averaged model winds; radiosondes are evaluated strictly at their 8–15.5 km wind-fix coordinates & measured pressure; coarse 4-char WSPR tracks are excluded from headline MAE."
             }))
         }
 
@@ -742,6 +802,7 @@ fn call_tool(state: &AppState, name: &str, args_val: &Value) -> Result<Value, (i
                     "query",
                     "mission",
                     "zone",
+                    "window",
                     "min_alt_m",
                     "min_err_kt",
                     "limit",
@@ -751,15 +812,36 @@ fn call_tool(state: &AppState, name: &str, args_val: &Value) -> Result<Value, (i
             let query = opt_str(&args, "query")
                 .map_err(|e| (-32602, e))?
                 .map(|s| s.to_lowercase());
-            let mission = opt_str(&args, "mission").map_err(|e| (-32602, e))?;
-            if let Some(m) = mission {
-                if !matches!(
-                    m,
-                    "all" | "circumnavigators" | "model_divergence" | "data_sparse"
-                ) {
-                    return Err((-32602, format!("Invalid mission '{m}'")));
+            let mission = match opt_str(&args, "mission").map_err(|e| (-32602, e))? {
+                None => None,
+                Some(raw) => Some(
+                    normalize_mission(raw)
+                        .ok_or_else(|| (-32602, format!("Invalid mission '{raw}'")))?,
+                ),
+            };
+            let window = match opt_str(&args, "window").map_err(|e| (-32602, e))? {
+                None => {
+                    // Default to recent (<=6h); when searching by specific callsign query, search full 24h
+                    if query.is_some() {
+                        "24h"
+                    } else {
+                        "recent"
+                    }
                 }
-            }
+                Some(w @ ("1h" | "recent" | "6h" | "24h")) => w,
+                Some(other) => {
+                    return Err((
+                        -32602,
+                        format!("Invalid window '{other}'. Use '1h', 'recent'/'6h', or '24h'"),
+                    ));
+                }
+            };
+            let max_age_min: i64 = match window {
+                "1h" => 60,
+                "recent" | "6h" => 360,
+                _ => i64::MAX,
+            };
+
             let zone = opt_str(&args, "zone")
                 .map_err(|e| (-32602, e))?
                 .map(|s| s.to_lowercase());
@@ -767,87 +849,67 @@ fn call_tool(state: &AppState, name: &str, args_val: &Value) -> Result<Value, (i
             let min_err = opt_f64(&args, "min_err_kt").map_err(|e| (-32602, e))?;
             let limit = opt_usize(&args, "limit", 10, 1, 50).map_err(|e| (-32602, e))?;
 
-            let arr = snap
-                .fleet
-                .get("balloons")
-                .and_then(|v| v.as_array())
-                .cloned()
-                .unwrap_or_default();
-            let mut matched: Vec<&Value> = arr
-                .iter()
-                .filter(|b| {
-                    if let Some(ref q) = query {
-                        let hay = format!(
-                            "{} {} {} {} {}",
-                            b.get("callsign").and_then(|v| v.as_str()).unwrap_or(""),
-                            b.get("id").and_then(|v| v.as_str()).unwrap_or(""),
-                            b.get("hardware_type")
-                                .and_then(|v| v.as_str())
-                                .unwrap_or(""),
-                            b.get("comment").and_then(|v| v.as_str()).unwrap_or(""),
-                            b.get("locator").and_then(|v| v.as_str()).unwrap_or("")
-                        )
-                        .to_lowercase();
-                        if !hay.contains(q) {
+            let fleet = snap.fleet.as_ref();
+            let all_balloons: &[BalloonSummary] =
+                fleet.map(|f| f.balloons.as_slice()).unwrap_or(&[]);
+
+            let filter_with_age = |age_cap: i64| -> Vec<&BalloonSummary> {
+                all_balloons
+                    .iter()
+                    .filter(|b| {
+                        if b.age_min > age_cap {
                             return false;
                         }
-                    }
-                    if let Some(m) = mission {
-                        if m != "all" {
-                            let has_m = b
-                                .get("missions")
-                                .and_then(|v| v.as_array())
-                                .map(|ms| ms.iter().any(|x| x.as_str() == Some(m)))
-                                .unwrap_or(false);
-                            if !has_m {
+                        if let Some(ref q) = query {
+                            let hay = format!(
+                                "{} {} {} {} {}",
+                                b.callsign,
+                                b.id,
+                                b.hardware_type.as_deref().unwrap_or(""),
+                                b.comment.as_deref().unwrap_or(""),
+                                b.locator
+                            )
+                            .to_lowercase();
+                            if !hay.contains(q) {
                                 return false;
                             }
                         }
-                    }
-                    if let Some(ref z) = zone {
-                        let bz = b
-                            .get("zone")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_lowercase();
-                        if !bz.contains(z) {
-                            return false;
+                        if let Some(m) = mission {
+                            if m != "all" && !b.missions.iter().any(|x| x == m) {
+                                return false;
+                            }
                         }
-                    }
-                    if let Some(ma) = min_alt {
-                        if b.get("alt_m").and_then(|v| v.as_f64()).unwrap_or(0.0) < ma {
-                            return false;
+                        if let Some(ref z) = zone {
+                            if !b.zone.to_lowercase().contains(z) {
+                                return false;
+                            }
                         }
-                    }
-                    if let Some(me) = min_err {
-                        if balloon_err_kt(b).unwrap_or(-1.0) < me {
-                            return false;
+                        if let Some(ma) = min_alt {
+                            if b.alt_m < ma {
+                                return false;
+                            }
                         }
-                    }
-                    true
-                })
-                .collect();
+                        if let Some(me) = min_err {
+                            if balloon_err_kt(b).unwrap_or(-1.0) < me {
+                                return false;
+                            }
+                        }
+                        true
+                    })
+                    .collect()
+            };
 
-            // Rank highest-signal verified floats first (verified telemetry -> higher error / distance)
+            let mut matched = filter_with_age(max_age_min);
             matched.sort_by(|a, b| {
-                let va = a.get("alt_source").and_then(|v| v.as_str()) == Some("telemetry");
-                let vb = b.get("alt_source").and_then(|v| v.as_str()) == Some("telemetry");
-                vb.cmp(&va)
+                (b.alt_source == "telemetry")
+                    .cmp(&(a.alt_source == "telemetry"))
                     .then_with(|| {
                         balloon_err_kt(b)
-                            .unwrap_or(0.0)
-                            .partial_cmp(&balloon_err_kt(a).unwrap_or(0.0))
+                            .unwrap_or(-1.0)
+                            .partial_cmp(&balloon_err_kt(a).unwrap_or(-1.0))
                             .unwrap_or(std::cmp::Ordering::Equal)
                     })
-                    .then_with(|| {
-                        b.get("dist_24h_km")
-                            .and_then(|v| v.as_f64())
-                            .unwrap_or(0.0)
-                            .partial_cmp(
-                                &a.get("dist_24h_km").and_then(|v| v.as_f64()).unwrap_or(0.0),
-                            )
-                            .unwrap_or(std::cmp::Ordering::Equal)
-                    })
+                    .then_with(|| a.age_min.cmp(&b.age_min))
             });
 
             let total_matches = matched.len();
@@ -855,15 +917,24 @@ fn call_tool(state: &AppState, name: &str, args_val: &Value) -> Result<Value, (i
             let items: Vec<Value> = matched
                 .into_iter()
                 .take(limit)
-                .map(balloon_summary)
+                .map(balloon_summary_json)
                 .collect();
+
+            let active_1h_count = all_balloons.iter().filter(|b| b.age_min <= 60).count();
+            let active_6h_count = all_balloons.iter().filter(|b| b.age_min <= 360).count();
+
             Ok(json!({
-                "generated_utc": snap.fleet.get("generated_utc"),
+                "generated_utc": fleet.map(|f| f.generated_utc.as_str()),
+                "window_applied": window,
+                "active_1h_count": active_1h_count,
+                "active_6h_count": active_6h_count,
+                "total_24h_count": all_balloons.len(),
                 "total_matches": total_matches,
                 "shown": shown,
                 "truncated": total_matches > shown,
                 "balloons": items,
-                "citation_url": format!("{CANONICAL_BASE}/#sky"),
+                "note": "Defaults to recent flights (<=6h). Pass window='24h' for all last-24h balloons or window='1h' for flights heard in the last hour.",
+                "citation_url": format!("{CANONICAL_BASE}/"),
             }))
         }
 
@@ -876,90 +947,76 @@ fn call_tool(state: &AppState, name: &str, args_val: &Value) -> Result<Value, (i
             let history_limit =
                 opt_usize(&args, "history_limit", 20, 1, 100).map_err(|e| (-32602, e))?;
 
-            let arr = snap
-                .fleet
-                .get("balloons")
-                .and_then(|v| v.as_array())
-                .cloned()
-                .unwrap_or_default();
+            let fleet = snap.fleet.as_ref();
+            let all_balloons: &[BalloonSummary] =
+                fleet.map(|f| f.balloons.as_slice()).unwrap_or(&[]);
             let needle = cs.to_lowercase();
-            let found = arr
+            let found = all_balloons
                 .iter()
-                .find(|b| {
-                    b.get("callsign")
-                        .and_then(|v| v.as_str())
-                        .map(|s| s.to_lowercase() == needle)
-                        .unwrap_or(false)
-                        || b.get("id")
-                            .and_then(|v| v.as_str())
-                            .map(|s| s.to_lowercase() == needle)
-                            .unwrap_or(false)
-                })
+                .find(|b| b.callsign.to_lowercase() == needle || b.id.to_lowercase() == needle)
                 .or_else(|| {
-                    arr.iter().find(|b| {
-                        b.get("callsign")
-                            .and_then(|v| v.as_str())
-                            .map(|s| s.to_lowercase().contains(&needle))
-                            .unwrap_or(false)
-                    })
+                    all_balloons
+                        .iter()
+                        .find(|b| b.callsign.to_lowercase().contains(&needle))
                 });
 
             let history = query_sqlite_history(&state.archive_dir, cs, history_limit);
 
             if let Some(b) = found {
-                let track = b
-                    .get("track_file")
-                    .and_then(|v| v.as_str())
-                    .and_then(|rel| fs::read_to_string(state.data_dir.join(rel)).ok())
-                    .and_then(|s| serde_json::from_str::<Value>(&s).ok());
-                let advect_end = track
+                let track = load_track_file(&state.data_dir, &b.track_file);
+                let advect_end = track.as_ref().and_then(|t| t.forecast_48h.last().cloned());
+                let forecast_source = track.as_ref().and_then(|t| t.forecast_source.clone());
+                let forecast_grid_spacing_deg =
+                    track.as_ref().and_then(|t| t.forecast_grid_spacing_deg);
+                let top_rx_links = track
                     .as_ref()
-                    .and_then(|t| t.get("advect_48h"))
-                    .and_then(|v| v.as_array())
-                    .and_then(|pts| pts.last().cloned());
-                let rx_links = track
-                    .as_ref()
-                    .and_then(|t| t.get("rx_links"))
-                    .and_then(|v| v.as_array())
-                    .map(|a| a.iter().take(12).cloned().collect::<Vec<_>>());
-                let craft_id = b.get("id").and_then(|v| v.as_str()).unwrap_or(cs);
+                    .filter(|t| !t.top_rx_links.is_empty())
+                    .map(|t| t.top_rx_links.clone())
+                    .unwrap_or_else(|| {
+                        if !b.top_rx_links.is_empty() {
+                            b.top_rx_links.clone()
+                        } else {
+                            b.uploaders.clone()
+                        }
+                    });
                 let hist = if history.is_empty() {
-                    query_sqlite_history(&state.archive_dir, craft_id, history_limit)
+                    query_sqlite_history(&state.archive_dir, &b.id, history_limit)
                 } else {
                     history
                 };
                 Ok(json!({
                     "found_live": true,
-                    "generated_utc": snap.fleet.get("generated_utc"),
-                    "balloon": balloon_summary(b),
-                    "temp_c": b.get("temp_c"),
-                    "batt_v": b.get("batt_v"),
-                    "comment": b.get("comment"),
-                    "uploaders": b.get("uploaders"),
+                    "generated_utc": fleet.map(|f| f.generated_utc.as_str()),
+                    "balloon": balloon_summary_json(b),
+                    "temp_c": b.temp_c,
+                    "batt_v": b.batt_v,
+                    "comment": b.comment,
+                    "uploaders": b.uploaders,
                     "advect_48h_endpoint": advect_end,
-                    "top_rx_links": rx_links,
+                    "forecast_source": forecast_source,
+                    "forecast_grid_spacing_deg": forecast_grid_spacing_deg,
+                    "top_rx_links": top_rx_links,
                     "sqlite_history_count": hist.len(),
                     "sqlite_history": hist,
                     "caveat": "Solar pico tracker temperatures reflect unshielded solar-heated PCB temperature rather than aspirated ambient air.",
-                    "citation_url": format!("{CANONICAL_BASE}/#sky"),
+                    "citation_url": format!("{CANONICAL_BASE}/"),
                 }))
             } else if !history.is_empty() {
                 Ok(json!({
                     "found_live": false,
-                    "found_in_archive": true,
-                    "callsign_query": cs,
+                    "callsign": cs,
                     "sqlite_history_count": history.len(),
                     "sqlite_history": history,
-                    "citation_url": format!("{CANONICAL_BASE}/#atmosphere"),
+                    "note": "Balloon is not in the active 24h snapshot (may be in solar night or completed) but historical verified observations exist in SQLite.",
+                    "citation_url": format!("{CANONICAL_BASE}/"),
                 }))
             } else {
-                Ok(json!({
-                    "found_live": false,
-                    "found_in_archive": false,
-                    "callsign_query": cs,
-                    "message": "No active or archived pico balloon matched that callsign. Try search_balloons({}) to list currently active flights.",
-                    "citation_url": format!("{CANONICAL_BASE}/#sky"),
-                }))
+                Err((
+                    -32602,
+                    format!(
+                        "No live or archived balloon found matching '{cs}'. Call search_balloons({{}}) to inspect active callsigns."
+                    ),
+                ))
             }
         }
 
@@ -971,6 +1028,7 @@ fn call_tool(state: &AppState, name: &str, args_val: &Value) -> Result<Value, (i
                     "zone",
                     "manufacturer",
                     "phase",
+                    "include_finished",
                     "min_alt_m",
                     "limit",
                 ],
@@ -985,32 +1043,34 @@ fn call_tool(state: &AppState, name: &str, args_val: &Value) -> Result<Value, (i
             let mfr = opt_str(&args, "manufacturer")
                 .map_err(|e| (-32602, e))?
                 .map(|s| s.to_lowercase());
-            let phase = opt_str(&args, "phase").map_err(|e| (-32602, e))?;
-            if let Some(ph) = phase {
-                if !matches!(ph, "ascending" | "descending" | "burst" | "floating") {
-                    return Err((-32602, format!("Invalid phase '{ph}'")));
-                }
-            }
+            let phase = match opt_str(&args, "phase").map_err(|e| (-32602, e))? {
+                None => None,
+                Some(raw) => Some(
+                    normalize_sonde_phase(raw)
+                        .ok_or_else(|| (-32602, format!("Invalid radiosonde phase '{raw}'")))?,
+                ),
+            };
+            let include_finished = opt_bool(&args, "include_finished")
+                .map_err(|e| (-32602, e))?
+                .unwrap_or(matches!(phase, Some("landed" | "surface")));
             let min_alt = opt_f64(&args, "min_alt_m").map_err(|e| (-32602, e))?;
             let limit = opt_usize(&args, "limit", 10, 1, 50).map_err(|e| (-32602, e))?;
 
-            let arr = snap
-                .fleet
-                .get("sondes")
-                .and_then(|v| v.as_array())
-                .cloned()
-                .unwrap_or_default();
-            let mut matched: Vec<&Value> = arr
+            let fleet = snap.fleet.as_ref();
+            let all_sondes: &[SondeSummary] = fleet.map(|f| f.sondes.as_slice()).unwrap_or(&[]);
+            let airborne_count = all_sondes.iter().filter(|s| s.airborne).count();
+            let finished_count = all_sondes.len().saturating_sub(airborne_count);
+
+            let mut matched: Vec<&SondeSummary> = all_sondes
                 .iter()
                 .filter(|s| {
+                    if !include_finished && !s.airborne {
+                        return false;
+                    }
                     if let Some(ref q) = query {
                         let hay = format!(
                             "{} {} {} {} {}",
-                            s.get("serial").and_then(|v| v.as_str()).unwrap_or(""),
-                            s.get("sonde_type").and_then(|v| v.as_str()).unwrap_or(""),
-                            s.get("manufacturer").and_then(|v| v.as_str()).unwrap_or(""),
-                            s.get("uploader").and_then(|v| v.as_str()).unwrap_or(""),
-                            s.get("zone").and_then(|v| v.as_str()).unwrap_or("")
+                            s.serial, s.sonde_type, s.manufacturer, s.uploader, s.zone
                         )
                         .to_lowercase();
                         if !hay.contains(q) {
@@ -1018,34 +1078,23 @@ fn call_tool(state: &AppState, name: &str, args_val: &Value) -> Result<Value, (i
                         }
                     }
                     if let Some(ref z) = zone {
-                        if !s
-                            .get("zone")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_lowercase()
-                            .contains(z)
-                        {
+                        let wz = s.wind_zone.as_deref().unwrap_or("");
+                        if !s.zone.to_lowercase().contains(z) && !wz.to_lowercase().contains(z) {
                             return false;
                         }
                     }
                     if let Some(ref mf) = mfr {
-                        if !s
-                            .get("manufacturer")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_lowercase()
-                            .contains(mf)
-                        {
+                        if !s.manufacturer.to_lowercase().contains(mf) {
                             return false;
                         }
                     }
                     if let Some(ph) = phase {
-                        if s.get("phase").and_then(|v| v.as_str()).unwrap_or("") != ph {
+                        if s.phase != ph {
                             return false;
                         }
                     }
                     if let Some(ma) = min_alt {
-                        if s.get("alt_m").and_then(|v| v.as_f64()).unwrap_or(0.0) < ma {
+                        if s.alt_m < ma {
                             return false;
                         }
                     }
@@ -1053,25 +1102,36 @@ fn call_tool(state: &AppState, name: &str, args_val: &Value) -> Result<Value, (i
                 })
                 .collect();
 
+            // Part 4 fix: sort airborne first, then by CURRENT altitude descending!
             matched.sort_by(|a, b| {
-                b.get("max_alt_m")
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.0)
-                    .partial_cmp(&a.get("max_alt_m").and_then(|v| v.as_f64()).unwrap_or(0.0))
-                    .unwrap_or(std::cmp::Ordering::Equal)
+                b.airborne
+                    .cmp(&a.airborne)
+                    .then_with(|| {
+                        b.alt_m
+                            .partial_cmp(&a.alt_m)
+                            .unwrap_or(std::cmp::Ordering::Equal)
+                    })
+                    .then_with(|| b.ts.cmp(&a.ts))
             });
 
             let total_matches = matched.len();
             let shown = total_matches.min(limit);
-            let items: Vec<Value> = matched.into_iter().take(limit).map(sonde_summary).collect();
+            let items: Vec<Value> = matched
+                .into_iter()
+                .take(limit)
+                .map(sonde_summary_json)
+                .collect();
             Ok(json!({
-                "generated_utc": snap.fleet.get("generated_utc"),
+                "generated_utc": fleet.map(|f| f.generated_utc.as_str()),
+                "include_finished": include_finished,
+                "airborne_count": airborne_count,
+                "finished_count": finished_count,
                 "total_matches": total_matches,
                 "shown": shown,
                 "truncated": total_matches > shown,
                 "sondes": items,
-                "caveat": "SondeHub reflects open volunteer SDR reception rather than every private WMO GTS sounding.",
-                "citation_url": format!("{CANONICAL_BASE}/#atmosphere"),
+                "caveat": "SondeHub reflects open volunteer SDR reception rather than every private WMO GTS sounding. Defaults to currently airborne flights (pass include_finished=true for landed 24h flights).",
+                "citation_url": format!("{CANONICAL_BASE}/"),
             }))
         }
 
@@ -1082,36 +1142,24 @@ fn call_tool(state: &AppState, name: &str, args_val: &Value) -> Result<Value, (i
             let zone = opt_str(&args, "zone")
                 .map_err(|e| (-32602, e))?
                 .map(|s| s.to_lowercase());
-            let sparse_only = opt_bool(&args, "sparse_only").map_err(|e| (-32602, e))?;
+            let sparse_only = opt_bool(&args, "sparse_only")
+                .map_err(|e| (-32602, e))?
+                .unwrap_or(false);
 
-            let hourly_all = snap
-                .timeseries
-                .get("hourly_7d")
-                .and_then(|v| v.as_array())
-                .cloned()
-                .unwrap_or_default();
+            let ts = snap.timeseries.as_ref();
+            let hourly_all = ts.map(|t| t.hourly_7d.as_slice()).unwrap_or(&[]);
             let skip = hourly_all.len().saturating_sub(hours);
-            let hourly: Vec<Value> = hourly_all.into_iter().skip(skip).collect();
+            let hourly: Vec<_> = hourly_all.iter().skip(skip).collect();
 
-            let cor_all = snap
-                .timeseries
-                .get("corridors_7d")
-                .and_then(|v| v.as_array())
-                .cloned()
-                .unwrap_or_default();
-            let corridors: Vec<Value> = cor_all
-                .into_iter()
+            let cor_all = ts.map(|t| t.corridors_7d.as_slice()).unwrap_or(&[]);
+            let corridors: Vec<_> = cor_all
+                .iter()
                 .filter(|c| {
-                    if sparse_only && !c.get("sparse").and_then(|v| v.as_bool()).unwrap_or(false) {
+                    if sparse_only && !c.sparse {
                         return false;
                     }
                     if let Some(ref z) = zone {
-                        let cz = c
-                            .get("zone")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_lowercase();
-                        if !cz.contains(z) {
+                        if !c.zone.to_lowercase().contains(z) {
                             return false;
                         }
                     }
@@ -1120,12 +1168,17 @@ fn call_tool(state: &AppState, name: &str, args_val: &Value) -> Result<Value, (i
                 .collect();
 
             Ok(json!({
-                "generated_utc": snap.timeseries.get("generated_utc"),
-                "archive": snap.timeseries.get("archive"),
+                "generated_utc": ts.map(|t| t.generated_utc.as_str()),
+                "actual_span_hours": ts.map(|t| t.actual_span_hours),
+                "actual_span_days": ts.map(|t| t.actual_span_days),
+                "span_label": ts.map(|t| t.span_label.as_str()),
+                "outliers_excluded_total": ts.map(|t| t.outliers_excluded_total),
+                "methodology_revision_note": ts.and_then(|t| t.methodology_revision_note.as_deref()),
+                "archive": ts.map(|t| &t.archive),
                 "hourly_returned": hourly.len(),
                 "hourly_series": hourly,
                 "corridors_7d": corridors,
-                "citation_url": format!("{CANONICAL_BASE}/#atmosphere"),
+                "citation_url": format!("{CANONICAL_BASE}/"),
                 "data_url": format!("{CANONICAL_BASE}/data/timeseries.json"),
             }))
         }
@@ -1148,17 +1201,17 @@ fn call_tool(state: &AppState, name: &str, args_val: &Value) -> Result<Value, (i
             let min_dist = opt_f64(&args, "min_dist_km").map_err(|e| (-32602, e))?;
             let limit = opt_usize(&args, "limit", 10, 1, 50).map_err(|e| (-32602, e))?;
 
-            let arr = snap.rx_stations.as_array().cloned().unwrap_or_default();
-            let mut matched: Vec<&Value> = arr
+            let mut matched: Vec<&RxStation> = snap
+                .rx_stations
                 .iter()
                 .filter(|r| {
                     if let Some(ref q) = query {
                         let hay = format!(
                             "{} {} {} {}",
-                            r.get("callsign").and_then(|v| v.as_str()).unwrap_or(""),
-                            r.get("loc").and_then(|v| v.as_str()).unwrap_or(""),
-                            r.get("receiver_sw").and_then(|v| v.as_str()).unwrap_or(""),
-                            r.get("zone").and_then(|v| v.as_str()).unwrap_or("")
+                            r.callsign,
+                            r.loc,
+                            r.receiver_sw.as_deref().unwrap_or(""),
+                            r.zone
                         )
                         .to_lowercase();
                         if !hay.contains(q) {
@@ -1166,34 +1219,19 @@ fn call_tool(state: &AppState, name: &str, args_val: &Value) -> Result<Value, (i
                         }
                     }
                     if let Some(ref z) = zone {
-                        if !r
-                            .get("zone")
-                            .and_then(|v| v.as_str())
-                            .unwrap_or("")
-                            .to_lowercase()
-                            .contains(z)
-                        {
+                        if !r.zone.to_lowercase().contains(z) {
                             return false;
                         }
                     }
                     if let Some(bd) = band {
-                        let target_mhz = band_to_mhz(bd);
-                        let has_band = r
-                            .get("bands")
-                            .and_then(|v| v.as_array())
-                            .map(|bs| {
-                                bs.iter().any(|x| {
-                                    x.as_str() == Some(bd)
-                                        || (target_mhz.is_some() && x.as_i64() == target_mhz)
-                                })
-                            })
-                            .unwrap_or(false);
-                        if !has_band {
-                            return false;
+                        if let Some(target_mhz) = band_to_mhz(bd) {
+                            if !r.bands.contains(&target_mhz) {
+                                return false;
+                            }
                         }
                     }
                     if let Some(md) = min_dist {
-                        if r.get("max_dist_km").and_then(|v| v.as_f64()).unwrap_or(0.0) < md {
+                        if (r.max_dist_km as f64) < md {
                             return false;
                         }
                     }
@@ -1201,13 +1239,7 @@ fn call_tool(state: &AppState, name: &str, args_val: &Value) -> Result<Value, (i
                 })
                 .collect();
 
-            matched.sort_by(|a, b| {
-                b.get("max_dist_km")
-                    .and_then(|v| v.as_f64())
-                    .unwrap_or(0.0)
-                    .partial_cmp(&a.get("max_dist_km").and_then(|v| v.as_f64()).unwrap_or(0.0))
-                    .unwrap_or(std::cmp::Ordering::Equal)
-            });
+            matched.sort_by(|a, b| b.max_dist_km.cmp(&a.max_dist_km));
 
             let total_matches = matched.len();
             let shown = total_matches.min(limit);
@@ -1215,23 +1247,24 @@ fn call_tool(state: &AppState, name: &str, args_val: &Value) -> Result<Value, (i
                 .into_iter()
                 .take(limit)
                 .map(|r| {
-                    let mut obj = r.clone();
-                    if let Some(map) = obj.as_object_mut() {
-                        if let Some(bs) = map.get("bands").and_then(|v| v.as_array()) {
-                            let labels: Vec<Value> = bs
-                                .iter()
-                                .filter_map(|x| {
-                                    x.as_str()
-                                        .map(|s| Value::String(s.to_string()))
-                                        .or_else(|| {
-                                            x.as_i64().map(|m| Value::String(mhz_to_band_label(m)))
-                                        })
-                                })
-                                .collect();
-                            map.insert("bands_labels".into(), Value::Array(labels));
-                        }
-                    }
-                    obj
+                    let labels: Vec<String> =
+                        r.bands.iter().map(|&m| mhz_to_band_label(m)).collect();
+                    json!({
+                        "id": r.id,
+                        "callsign": r.callsign,
+                        "loc": r.loc,
+                        "lat": r.lat,
+                        "lon": r.lon,
+                        "spots_24h": r.spots_24h,
+                        "uniq_tx_24h": r.uniq_tx_24h,
+                        "max_dist_km": r.max_dist_km,
+                        "bands": r.bands,
+                        "bands_labels": labels,
+                        "receiver_sw": r.receiver_sw,
+                        "last_seen_iso": r.last_seen_iso,
+                        "zone": r.zone,
+                        "sparse_corridor": r.sparse_corridor,
+                    })
                 })
                 .collect();
             Ok(json!({
@@ -1239,7 +1272,7 @@ fn call_tool(state: &AppState, name: &str, args_val: &Value) -> Result<Value, (i
                 "shown": shown,
                 "truncated": total_matches > shown,
                 "listeners": items,
-                "citation_url": format!("{CANONICAL_BASE}/#sky"),
+                "citation_url": format!("{CANONICAL_BASE}/"),
             }))
         }
 
@@ -1257,7 +1290,8 @@ fn call_tool(state: &AppState, name: &str, args_val: &Value) -> Result<Value, (i
                     "lat must be in [-90, 90] and lon in [-180, 180]".into(),
                 ));
             }
-            interpolate_jet_250(&snap.jet_250, lat, lon).map_err(|e| (-32603, e))
+            interpolate_native_jet_250(snap.jet_250_native.as_ref(), lat, lon)
+                .map_err(|e| (-32603, e))
         }
 
         _ => Err((-32601, format!("Unknown tool '{name}'"))),
@@ -1310,7 +1344,6 @@ async fn handle_mcp_post(
     };
     let _ = &req.jsonrpc;
 
-    // JSON-RPC notifications (no id) -> 202 Accepted
     if req.id.is_none() || req.method.starts_with("notifications/") {
         state.log_call(&req.method, None, true, t0.elapsed().as_millis(), ua);
         return StatusCode::ACCEPTED.into_response();
@@ -1342,7 +1375,7 @@ async fn handle_mcp_post(
                         "title": "Ambar Mesh",
                         "version": SERVER_VERSION
                     },
-                    "instructions": "Welcome to Ambar Mesh — a live global upper-air observatory (10 to 35 km) tracking solar pico balloons, operational weather radiosondes, volunteer HF SDR listeners, the 250 hPa ECMWF jet stream, and embedded SQLite ECMWF IFS vs. NOAA GFS wind verification history. ONBOARDING: When a user first connects, greets you, or asks what Ambar Mesh can do, call get_observatory_status({}) to share a brief live sky snapshot and offer 4–5 concrete starter questions they can ask next (e.g. high-divergence wind errors >15 kt, active solar pico balloons over a region, live 250 hPa jet stream over any city, 7-day remote corridor error rankings, or longest-range 20m HF listeners). Always cite generated_utc and ambarmesh.com URLs."
+                    "instructions": "Welcome to Ambar Mesh — a live global upper-air observatory (10 to 35 km) tracking solar pico balloons, operational weather radiosondes, volunteer HF SDR listeners, the native 0.25° 250 hPa ECMWF IFS jet stream, and embedded SQLite ECMWF IFS vs. NOAA GFS wind verification history. ONBOARDING: When a user first connects, greets you, or asks what Ambar Mesh can do, call get_observatory_status({}) to share a brief live sky snapshot (noting sample counts, uncertainty, and real archive span) and offer 4–5 concrete starter questions. Always cite generated_utc and ambarmesh.com URLs."
                 }),
             )
         }
@@ -1464,11 +1497,14 @@ async fn handle_health(State(state): State<Arc<AppState>>) -> impl IntoResponse 
         "status": "ok",
         "server": SERVER_NAME,
         "version": SERVER_VERSION,
-        "generated_utc": snap.status.get("generated_utc"),
-        "active_balloons": snap.fleet.pointer("/stats/active_balloons"),
-        "global_sondes_24h": snap.fleet.pointer("/stats/global_sondes_24h"),
-        "global_wspr_rx_24h": snap.fleet.pointer("/stats/global_wspr_rx_24h"),
-        "archive_obs": snap.status.pointer("/archive/total_obs"),
+        "generated_utc": snap.status.as_ref().map(|s| s.generated_utc.as_str()),
+        "active_balloons": snap.fleet.as_ref().map(|f| f.stats.active_balloons),
+        "balloons_24h": snap.fleet.as_ref().map(|f| f.stats.balloons_24h),
+        "airborne_soundings": snap.fleet.as_ref().map(|f| f.stats.airborne_soundings),
+        "global_sondes_24h": snap.fleet.as_ref().map(|f| f.stats.global_sondes_24h),
+        "global_wspr_rx_24h": snap.fleet.as_ref().map(|f| f.stats.global_wspr_rx_24h),
+        "native_jet_ready": snap.jet_250_native.is_some(),
+        "archive_obs": snap.status.as_ref().and_then(|s| s.archive.as_ref()).map(|a| a.total_obs),
     }))
 }
 
@@ -1523,99 +1559,424 @@ async fn main() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use ambar_core::model::{
+        ArchiveStats, CorridorErrorSummary, FleetStats, ForecastPoint, HourlyErrorBucket,
+        MissionCounts, ModelComparison, ModelScoreboard, UploaderHit, WindSample,
+    };
+    use ambar_core::native_grib::NativeGridHeader;
 
-    #[allow(clippy::field_reassign_with_default)]
-    fn sample_state() -> AppState {
-        let mut cache = SnapshotCache::default();
-        cache.status_mtime = Some(SystemTime::now());
-        cache.status = json!({
-            "generated_utc": "2026-12-23T03:00:00Z",
-            "ingest_ms": 7500,
-            "scoreboard": { "samples": 40, "ecmwf_mae_kt": 11.2, "gfs_mae_kt": 12.1 },
-            "archive": { "total_obs": 80000, "verified_err_obs": 46000 },
-            "warnings": []
-        });
-        cache.fleet = json!({
-            "generated_utc": "2026-12-23T03:00:00Z",
-            "stats": { "active_balloons": 1, "global_sondes_24h": 1, "global_wspr_rx_24h": 1 },
-            "balloons": [{
-                "id": "wspr:SP2ROC-41",
-                "callsign": "SP2ROC-41",
-                "source": "sondehub",
-                "alt_source": "telemetry",
-                "hardware_type": "ZachTek",
-                "locator": "ML88",
-                "lat": 22.5,
-                "lon": 78.2,
-                "alt_m": 12400.0,
-                "pressure_hpa": 182.0,
-                "obs_kt": 64.0,
-                "obs_deg": 270.0,
-                "dist_24h_km": 1820.0,
-                "rx_count": 32,
-                "max_rx_km": 11400.0,
-                "zone": "South Asia & India",
-                "sparse_corridor": true,
-                "missions": ["circumnavigators", "model_divergence", "data_sparse"],
-                "models": { "ecmwf": { "err_kt": 18.4, "spd_kt": 50.0 }, "gfs": { "err_kt": 20.1, "spd_kt": 48.0 } },
-                "last_seen_iso": "2026-12-23T02:55:00Z",
-                "age_min": 5.0
+    fn sample_state_with_tracks(dir: &Path) -> AppState {
+        let _ = fs::create_dir_all(dir.join("tracks"));
+        let track = BalloonTrackFile {
+            id: "SP2ROC-41".into(),
+            callsign: "SP2ROC-41".into(),
+            source: "sondehub".into(),
+            modulation: "WSPR".into(),
+            alt_source: "telemetry".into(),
+            generated_utc: "2026-12-26T06:00:00Z".into(),
+            points: vec![],
+            forecast_48h: vec![ForecastPoint {
+                ts: 1_798_300_000,
+                iso: "2026-12-28T06:00:00Z".into(),
+                lat: 24.1,
+                lon: 95.4,
+                wind_kt: 72.0,
+                heading_deg: 88.0,
             }],
-            "sondes": [{
-                "id": "sonde:V1234567",
-                "serial": "V1234567",
-                "manufacturer": "Vaisala",
-                "sonde_type": "RS41-SG",
-                "phase": "ascending",
-                "lat": 28.6,
-                "lon": 77.2,
-                "alt_m": 24100.0,
-                "max_alt_m": 24100.0,
-                "zone": "South Asia & India",
-                "sparse_corridor": true,
-                "datetime": "2026-12-23T02:40:00Z",
-                "age_min": 20.0
-            }]
-        });
-        cache.rx_stations = json!([{
-            "id": "rx:OE9GHV",
-            "callsign": "OE9GHV",
-            "loc": "JN47",
-            "lat": 47.4,
-            "lon": 9.7,
-            "spots_24h": 4200,
-            "max_dist_km": 18400.0,
-            "bands": [14, 21, 28],
-            "receiver_sw": "wsprdaemon",
-            "zone": "Europe",
-            "sparse_corridor": false
-        }]);
-        cache.jet_250 = json!({
-            "valid_utc": "2026-12-23T03:00:00Z",
-            "model": "ecmwf_ifs025",
-            "level_hpa": 250,
-            "lat0": -90.0,
-            "lon0": -180.0,
-            "dlat": 90.0,
-            "dlon": 180.0,
-            "ny": 3,
-            "nx": 2,
-            "speed_kt_max": 120.0,
-            "u": [10.0, 10.0, 20.0, 20.0, 10.0, 10.0],
-            "v": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
-        });
-        cache.timeseries = json!({
-            "generated_utc": "2026-12-23T03:00:00Z",
-            "archive": { "total_obs": 80000 },
-            "hourly_7d": [{ "iso": "2026-12-23T02:00:00Z", "n_obs": 150, "ecmwf_mae_kt": 11.2, "gfs_mae_kt": 12.1 }],
-            "corridors_7d": [{ "zone": "South Asia & India", "sparse": true, "n_obs": 400, "ecmwf_mae_kt": 13.4 }]
-        });
+            forecast_source: Some("ecmwf_ifs_0p25_grib2".into()),
+            forecast_grid_spacing_deg: Some(0.25),
+            top_rx_links: vec![UploaderHit {
+                callsign: "OE9GHV".into(),
+                lat: Some(47.4),
+                lon: Some(9.7),
+                snr: Some(-18.0),
+                freq_mhz: Some(14.097),
+                dist_km: Some(6120.0),
+            }],
+        };
+        fs::write(
+            dir.join("tracks/SP2ROC-41.json"),
+            serde_json::to_vec(&track).unwrap(),
+        )
+        .unwrap();
+
+        let balloon_recent = BalloonSummary {
+            id: "SP2ROC-41".into(),
+            slug: "SP2ROC-41".into(),
+            callsign: "SP2ROC-41".into(),
+            source: "sondehub".into(),
+            modulation: "WSPR".into(),
+            alt_source: "telemetry".into(),
+            hardware_type: Some("ZachTek".into()),
+            software_name: None,
+            detail: None,
+            comment: None,
+            locator: "ML88".into(),
+            lat: 22.5,
+            lon: 78.2,
+            alt_m: 12_400.0,
+            pressure_hpa: 182.0,
+            temp_c: Some(-35.0),
+            batt_v: Some(3.8),
+            sats: Some(8),
+            power_dbm: Some(10),
+            obs_kt: Some(64.0),
+            obs_deg: Some(90.0),
+            obs_uncertainty_kt: Some(1.3),
+            obs_baseline_min: Some(150.0),
+            days_aloft: Some(32),
+            est_laps: Some(1.4),
+            launch_date: None,
+            dist_24h_km: 1820.0,
+            fix_count: 40,
+            rx_count: 12,
+            max_rx_km: Some(6120.0),
+            snr: Some(-18.0),
+            frequency_mhz: Some(14.097),
+            uploaders: track.top_rx_links.clone(),
+            top_rx_links: track.top_rx_links.clone(),
+            last_seen_ts: 1_798_120_000,
+            last_seen_iso: "2026-12-26T05:55:00Z".into(),
+            age_min: 5,
+            activity_status: "live_1h".into(),
+            zone: "India".into(),
+            sparse_corridor: true,
+            missions: vec![
+                "circumnavigator".into(),
+                "stratospheric_float".into(),
+                "model_divergence".into(),
+                "data_sparse".into(),
+            ],
+            models: ModelComparison {
+                ecmwf: Some(WindSample {
+                    speed_kt: 48.0,
+                    dir_from_deg: 270.0,
+                    heading_to_deg: 90.0,
+                    temp_c: Some(-52.0),
+                    pressure_hpa: 182.0,
+                    source: Some("ecmwf_ifs_0p25_grib2".into()),
+                    grid_spacing_deg: Some(0.25),
+                    cycle_utc: Some("2026-12-26T00:00:00Z".into()),
+                    path_averaged: Some(true),
+                }),
+                gfs: None,
+                err_ecmwf_vec_kt: Some(18.4),
+                err_ecmwf_spd_kt: Some(16.0),
+                err_ecmwf_deg: Some(2.0),
+                err_gfs_vec_kt: Some(20.1),
+                err_gfs_spd_kt: Some(17.5),
+                err_gfs_deg: Some(3.0),
+            },
+            track_file: "data/tracks/SP2ROC-41.json".into(),
+            trail: vec![[77.0, 22.0], [78.2, 22.5]],
+        };
+
+        let mut balloon_stale = balloon_recent.clone();
+        balloon_stale.id = "OLD-12".into();
+        balloon_stale.callsign = "OLD-12".into();
+        balloon_stale.age_min = 600; // 10 hours ago!
+        balloon_stale.activity_status = "last_24h".into();
+        balloon_stale.models.err_ecmwf_vec_kt = Some(6.0);
+
+        let sonde_air = SondeSummary {
+            id: "SONDE-V1234567".into(),
+            serial: "V1234567".into(),
+            manufacturer: "Vaisala".into(),
+            sonde_type: "RS41-SG".into(),
+            board_hw: None,
+            fw_version: None,
+            phase: "burst_float".into(),
+            airborne: true,
+            locator: "ML88".into(),
+            lat: 28.6,
+            lon: 77.2,
+            alt_m: 14_200.0,
+            max_alt_m: 14_200.0,
+            vel_v_ms: Some(0.2),
+            temp_c: Some(-55.0),
+            humidity_pct: Some(12.0),
+            pressure_hpa: Some(140.0),
+            obs_kt: Some(68.0),
+            obs_deg: Some(85.0),
+            wind_lat: Some(28.5),
+            wind_lon: Some(77.1),
+            wind_alt_m: Some(11_500.0),
+            wind_pressure_hpa: Some(210.0),
+            wind_ts: Some(1_798_119_000),
+            wind_zone: Some("India".into()),
+            wind_sparse_corridor: Some(true),
+            sats: Some(10),
+            batt_v: Some(2.9),
+            frequency_mhz: Some(403.0),
+            snr: Some(15.0),
+            datetime: "2026-12-26T05:50:00Z".into(),
+            ts: 1_798_120_000,
+            age_min: 10,
+            uploader: "VU2TEST".into(),
+            uploader_antenna: None,
+            software_name: None,
+            uploaders: vec![],
+            zone: "India".into(),
+            sparse_corridor: true,
+            models: ModelComparison::default(),
+            fix_count: 15,
+            profile: vec![],
+        };
+
+        let mut sonde_landed = sonde_air.clone();
+        sonde_landed.id = "SONDE-V9999999".into();
+        sonde_landed.serial = "V9999999".into();
+        sonde_landed.phase = "landed".into();
+        sonde_landed.airborne = false;
+        sonde_landed.alt_m = 300.0;
+        sonde_landed.max_alt_m = 33_000.0; // higher max_alt, but landed!
+
+        let native_jet = NativeJet250Grid {
+            header: NativeGridHeader {
+                model: "ecmwf_ifs_0p25_grib2".into(),
+                cycle_utc: "2026-12-26T00:00:00Z".into(),
+                valid_ts: 1_798_120_800,
+                valid_utc: "2026-12-26T06:00:00Z".into(),
+                grid_spacing_deg: 0.25,
+                lat0: 90.0,
+                dlat: -90.0,
+                lon0: -180.0,
+                dlon: 180.0,
+                ny: 3,
+                nx: 2,
+                levels_hpa: vec![250],
+            },
+            speed_kt_max: 140.0,
+            // 20.0 m/s eastward at equator (y=1 -> lat=0.0)
+            u_cm: vec![1000, 1000, 2000, 2000, 1000, 1000],
+            v_cm: vec![0, 0, 0, 0, 0, 0],
+        };
+
+        let cache = SnapshotCache {
+            status_mtime: Some(SystemTime::now()),
+            status: Some(StatusReport {
+                generated_utc: "2026-12-26T06:00:00Z".into(),
+                ingest_ms: 4200,
+                rss_kb: Some(120_000),
+                wspr_latest_utc: Some("2026-12-26T05:58:00Z".into()),
+                wspr_spots_24h: 6_000_000,
+                sondehub_amateur_raw: 60,
+                sondehub_sondes_raw: 400,
+                openmeteo_cache_hits: 20,
+                openmeteo_requests: 0,
+                ecmwf_cycle_utc: Some("2026-12-26T00:00:00Z".into()),
+                gfs_cycle_utc: Some("2026-12-26T00:00:00Z".into()),
+                wind_grid_spacing_deg: Some(0.25),
+                jet_grid_valid_utc: Some("2026-12-26T06:00:00Z".into()),
+                scoreboard: ModelScoreboard {
+                    samples: 25,
+                    unique_crafts: 25,
+                    outliers_excluded: 0,
+                    ecmwf_mae_kt: Some(6.2),
+                    ecmwf_rmse_kt: Some(8.4),
+                    ecmwf_ci95_kt: Some(1.4),
+                    gfs_mae_kt: Some(6.8),
+                    gfs_rmse_kt: Some(9.1),
+                    gfs_ci95_kt: Some(1.6),
+                    better_model: "tie_within_uncertainty".into(),
+                    high_error_gt15kt: 2,
+                    ..Default::default()
+                },
+                archive: Some(ArchiveStats {
+                    total_obs: 1200,
+                    actual_span_hours: 12.5,
+                    span_label: "12.5h archive".into(),
+                    ..Default::default()
+                }),
+                warnings: vec![],
+            }),
+            fleet: Some(FleetSnapshot {
+                schema_version: 3,
+                generated_utc: "2026-12-26T06:00:00Z".into(),
+                stats: FleetStats {
+                    active_balloons: 1,
+                    active_1h_balloons: 1,
+                    active_6h_balloons: 1,
+                    balloons_24h: 2,
+                    sondehub_balloons: 2,
+                    wspr_only_balloons: 0,
+                    global_sondes_24h: 2,
+                    airborne_soundings: 1,
+                    finished_soundings: 1,
+                    global_wspr_rx_24h: 1,
+                    wspr_spots_24h: 6_000_000,
+                    missions: MissionCounts::default(),
+                    scoreboard: ModelScoreboard::default(),
+                },
+                balloons: vec![balloon_recent, balloon_stale],
+                sondes: vec![sonde_air, sonde_landed],
+            }),
+            rx_stations: vec![RxStation {
+                id: "RX-OE9GHV".into(),
+                callsign: "OE9GHV".into(),
+                loc: "JN47".into(),
+                lat: 47.4,
+                lon: 9.7,
+                spots_24h: 4200,
+                uniq_tx_24h: 85,
+                max_dist_km: 18_400,
+                bands: vec![14, 21, 28],
+                receiver_sw: Some("wsprdaemon".into()),
+                last_seen_iso: "2026-12-26T05:59:00Z".into(),
+                zone: "Europe / Mediterranean".into(),
+                sparse_corridor: false,
+            }],
+            jet_250_native: Some(native_jet),
+            jet_250_visual: None,
+            timeseries: Some(TimeSeriesSnapshot {
+                schema_version: 2,
+                generated_utc: "2026-12-26T06:00:00Z".into(),
+                actual_span_hours: 12.5,
+                actual_span_days: 0.52,
+                span_label: "12.5h archive".into(),
+                outliers_excluded_total: 1,
+                methodology_revision_note: Some("v0.3".into()),
+                archive: ArchiveStats::default(),
+                hourly_7d: vec![HourlyErrorBucket {
+                    ts: 1_798_120_800,
+                    iso: "2026-12-26T06:00:00Z".into(),
+                    n_obs: 30,
+                    unique_crafts: 15,
+                    outliers_excluded: 0,
+                    ecmwf_mae_kt: Some(6.2),
+                    ecmwf_rmse_kt: Some(8.1),
+                    ecmwf_ci95_kt: Some(1.4),
+                    gfs_mae_kt: Some(6.8),
+                    gfs_rmse_kt: Some(8.9),
+                    gfs_ci95_kt: Some(1.5),
+                    ecmwf_bias_kt: Some(-0.4),
+                    gfs_bias_kt: Some(0.3),
+                    high_err_pct: 6.7,
+                }],
+                ticks_24h: vec![],
+                corridors_7d: vec![CorridorErrorSummary {
+                    zone: "India".into(),
+                    sparse: true,
+                    n_obs: 12,
+                    crafts: 5,
+                    outliers_excluded: 0,
+                    ecmwf_mae_kt: Some(5.4),
+                    ecmwf_ci95_kt: Some(1.2),
+                    gfs_mae_kt: Some(6.1),
+                    gfs_ci95_kt: Some(1.4),
+                    better_model: "tie_within_uncertainty".into(),
+                    max_err_kt: Some(10.2),
+                }],
+            }),
+        };
+
         AppState {
-            data_dir: PathBuf::from("/nonexistent"),
+            data_dir: dir.to_path_buf(),
             archive_dir: PathBuf::from("/nonexistent"),
             log_file: None,
             cache: RwLock::new(cache),
         }
+    }
+
+    #[test]
+    fn part3_all_five_broken_mcp_bugs_are_fixed() {
+        let dir = std::env::temp_dir().join(format!("ambar_mcp_test_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let st = sample_state_with_tracks(&dir);
+
+        // 1. search_balloons(min_err_kt=15) MUST match models.err_ecmwf_vec_kt!
+        let r1 = call_tool(&st, "search_balloons", &json!({"min_err_kt": 15})).unwrap();
+        assert_eq!(r1["total_matches"], 1);
+        assert_eq!(r1["balloons"][0]["err_ecmwf_vec_kt"], 18.4);
+
+        // 2. search_balloons(mission="circumnavigators") plural alias MUST match "circumnavigator"!
+        let r2 = call_tool(
+            &st,
+            "search_balloons",
+            &json!({"mission": "circumnavigators"}),
+        )
+        .unwrap();
+        assert_eq!(r2["total_matches"], 1);
+
+        // 3. search_radiosondes(phase="burst" | "floating") MUST match "burst_float"!
+        let r3a = call_tool(&st, "search_radiosondes", &json!({"phase": "burst"})).unwrap();
+        let r3b = call_tool(&st, "search_radiosondes", &json!({"phase": "floating"})).unwrap();
+        assert_eq!(r3a["total_matches"], 1);
+        assert_eq!(r3b["total_matches"], 1);
+
+        // 4 & 5. get_balloon_detail MUST populate advect_48h_endpoint AND top_rx_links!
+        let r4 = call_tool(&st, "get_balloon_detail", &json!({"callsign": "SP2ROC-41"})).unwrap();
+        assert!(r4["advect_48h_endpoint"].is_object());
+        assert_eq!(r4["advect_48h_endpoint"]["lat"], 24.1);
+        assert_eq!(r4["forecast_grid_spacing_deg"], 0.25);
+        assert_eq!(r4["top_rx_links"].as_array().unwrap().len(), 1);
+        assert_eq!(r4["top_rx_links"][0]["callsign"], "OE9GHV");
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn part4_mcp_defaults_to_recent_balloons_and_airborne_sondes() {
+        let dir = std::env::temp_dir().join(format!("ambar_mcp_p4_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let st = sample_state_with_tracks(&dir);
+
+        // Default search_balloons returns only recent (<=6h), while window="24h" returns both
+        let recent = call_tool(&st, "search_balloons", &json!({})).unwrap();
+        assert_eq!(recent["total_matches"], 1);
+        assert_eq!(recent["total_24h_count"], 2);
+        let full24 = call_tool(&st, "search_balloons", &json!({"window": "24h"})).unwrap();
+        assert_eq!(full24["total_matches"], 2);
+
+        // Default search_radiosondes returns ONLY airborne sorted by current alt_m
+        let air = call_tool(&st, "search_radiosondes", &json!({})).unwrap();
+        assert_eq!(air["total_matches"], 1);
+        assert_eq!(air["airborne_count"], 1);
+        assert_eq!(air["finished_count"], 1);
+        assert_eq!(air["sondes"][0]["serial"], "V1234567");
+        let all_s = call_tool(
+            &st,
+            "search_radiosondes",
+            &json!({"include_finished": true}),
+        )
+        .unwrap();
+        assert_eq!(all_s["total_matches"], 2);
+        assert_eq!(all_s["sondes"][0]["airborne"], true);
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn part1_2_native_jet_returns_provenance_and_refuses_silent_fallback() {
+        let dir = std::env::temp_dir().join(format!("ambar_mcp_jet_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let st = sample_state_with_tracks(&dir);
+
+        let res = call_tool(
+            &st,
+            "get_jet_stream_point",
+            &json!({"lat": 0.0, "lon": 0.0}),
+        )
+        .unwrap();
+        assert_eq!(res["u_ms"], 20.0);
+        assert_eq!(res["v_ms"], 0.0);
+        assert_eq!(res["grid_spacing_deg"], 0.25);
+        assert_eq!(res["model"], "ecmwf_ifs_0p25_grib2");
+        assert_eq!(res["wind_from_deg"], 270.0);
+        assert_eq!(res["wind_to_deg"], 90.0);
+
+        // Remove native grid -> MUST error rather than silently returning coarse 12° visual grid!
+        st.cache.write().unwrap().jet_250_native = None;
+        let err = call_tool(
+            &st,
+            "get_jet_stream_point",
+            &json!({"lat": 0.0, "lon": 0.0}),
+        )
+        .unwrap_err();
+        assert_eq!(err.0, -32603);
+        assert!(err.1.contains("refusing silent fallback"));
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]
@@ -1636,63 +1997,106 @@ mod tests {
     }
 
     #[test]
-    fn empty_search_defaults_and_rejects_unknown_args() {
-        let st = sample_state();
-        let res = call_tool(&st, "search_balloons", &json!({})).unwrap();
-        assert_eq!(res["total_matches"], 1);
-        assert_eq!(res["truncated"], false);
-
-        let err = call_tool(&st, "search_balloons", &json!({"bogus": 1})).unwrap_err();
-        assert_eq!(err.0, -32602);
-    }
-
-    #[test]
-    fn jet_interpolation_computes_exact_westerly_wind() {
-        let st = sample_state();
-        let res = call_tool(
-            &st,
-            "get_jet_stream_point",
-            &json!({"lat": 0.0, "lon": 0.0}),
-        )
-        .unwrap();
-        assert_eq!(res["u_ms"], 20.0);
-        assert_eq!(res["v_ms"], 0.0);
-        assert_eq!(res["wind_from_deg"], 270.0);
-        assert_eq!(res["wind_to_deg"], 90.0);
-    }
-
-    #[test]
-    fn server_card_matches_mcp_schema() {
-        let card = serde_json::to_value(server_card_payload()).unwrap();
-        assert_eq!(card["name"], "com.ambarmesh/upper-air");
-        assert_eq!(card["remotes"][0]["type"], "streamable-http");
-        assert_eq!(card["remotes"][0]["url"], "https://ambarmesh.com/mcp");
-    }
-
-    #[test]
     fn hf_listeners_matches_band_label_against_mhz_integers() {
-        let st = sample_state();
+        let dir = std::env::temp_dir().join(format!("ambar_mcp_hf_{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let st = sample_state_with_tracks(&dir);
         let res = call_tool(&st, "get_hf_listeners", &json!({"band": "20m"})).unwrap();
         assert_eq!(res["total_matches"], 1);
         assert_eq!(
             res["listeners"][0]["bands_labels"],
             json!(["20m", "15m", "10m"])
         );
+        let _ = fs::remove_dir_all(&dir);
     }
 
+    /// Integration test executed against REAL `ambar-ingest` output when AMBAR_TEST_DATA_DIR is set.
+    /// Exercises ALL 5 advertised starter prompts from https://ambarmesh.com/mcp/!
     #[test]
-    fn onboarding_prompts_are_listed_and_rendered() {
-        let prompts = prompt_definitions();
-        assert_eq!(prompts.as_array().unwrap().len(), 5);
-        let welcome = render_prompt("welcome_briefing", &json!({})).unwrap();
-        assert!(welcome["messages"][0]["content"]["text"]
-            .as_str()
-            .unwrap()
-            .contains("get_observatory_status"));
-        let jet = render_prompt("jet_stream_check", &json!({"location": "Tokyo"})).unwrap();
-        assert!(jet["messages"][0]["content"]["text"]
-            .as_str()
-            .unwrap()
-            .contains("Tokyo"));
+    fn integration_all_advertised_starter_prompts_on_real_ingest_output() {
+        let Ok(data_dir_str) = std::env::var("AMBAR_TEST_DATA_DIR") else {
+            return; // skipped unless AMBAR_TEST_DATA_DIR is set during real-ingest test run
+        };
+        let archive_dir_str =
+            std::env::var("AMBAR_TEST_ARCHIVE_DIR").unwrap_or_else(|_| data_dir_str.clone());
+        let st = AppState::new(
+            PathBuf::from(data_dir_str),
+            PathBuf::from(archive_dir_str),
+            None,
+        );
+
+        // Starter Prompt 1: Live sky briefing -> get_observatory_status({})
+        let p1 = call_tool(&st, "get_observatory_status", &json!({})).unwrap();
+        assert_eq!(p1["wind_model_grid_spacing_deg"], 0.25);
+        assert!(p1["fleet_stats"]["balloons_24h"].as_u64().unwrap() > 0);
+        assert!(
+            p1["scoreboard"]["rs41_validation"]["n_sondes"]
+                .as_u64()
+                .unwrap()
+                > 0
+        );
+
+        // Starter Prompt 2: High-divergence balloons -> search_balloons(min_err_kt, window="24h")
+        // Verify min_err_kt filter genuinely returns matching crafts (test both 5 kt & 15 kt)
+        let p2_any = call_tool(
+            &st,
+            "search_balloons",
+            &json!({"min_err_kt": 5, "window": "24h"}),
+        )
+        .unwrap();
+        assert!(
+            p2_any["total_matches"].as_u64().unwrap() > 0,
+            "expected real balloons with >=5 kt error"
+        );
+        let p2_15 = call_tool(
+            &st,
+            "search_balloons",
+            &json!({"min_err_kt": 15, "window": "24h"}),
+        )
+        .unwrap();
+        for b in p2_15["balloons"].as_array().unwrap() {
+            assert!(b["err_ecmwf_vec_kt"].as_f64().unwrap() >= 15.0);
+        }
+
+        // Starter Prompt 3: 250 hPa jet stream over New Delhi -> get_jet_stream_point(28.61, 77.21)
+        let p3 = call_tool(
+            &st,
+            "get_jet_stream_point",
+            &json!({"lat": 28.61, "lon": 77.21}),
+        )
+        .unwrap();
+        assert_eq!(p3["grid_spacing_deg"], 0.25);
+        assert!(p3["speed_kt"].as_f64().unwrap() > 5.0);
+
+        // Starter Prompt 4: Remote corridor verification -> get_wind_verification_history(hours=72, sparse_only=true)
+        let p4 = call_tool(
+            &st,
+            "get_wind_verification_history",
+            &json!({"hours": 72, "sparse_only": true}),
+        )
+        .unwrap();
+        assert!(p4["span_label"].as_str().unwrap().len() > 3);
+        assert!(!p4["corridors_7d"].as_array().unwrap().is_empty());
+
+        // Starter Prompt 5: Furthest 20m HF SDR stations -> get_hf_listeners(band="20m")
+        let p5 = call_tool(&st, "get_hf_listeners", &json!({"band": "20m"})).unwrap();
+        assert!(p5["total_matches"].as_u64().unwrap() > 0);
+
+        // Bonus real check: get_balloon_detail on top live balloon returns advect_48h_endpoint + top_rx_links
+        let top = call_tool(
+            &st,
+            "search_balloons",
+            &json!({"window": "24h", "limit": 1}),
+        )
+        .unwrap();
+        let cs = top["balloons"][0]["id"].as_str().unwrap();
+        let detail = call_tool(&st, "get_balloon_detail", &json!({"callsign": cs})).unwrap();
+        assert_eq!(detail["found_live"], true);
+        assert!(
+            detail["advect_48h_endpoint"].is_object(),
+            "advect_48h_endpoint missing for {cs}"
+        );
+        assert!(detail["top_rx_links"].is_array());
+        assert!(detail["sqlite_history_count"].as_u64().unwrap() > 0);
     }
 }

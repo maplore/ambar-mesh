@@ -173,7 +173,11 @@ impl GlobalWindCube {
         Some(JetGrid {
             generated_utc: Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
             valid_utc: valid_dt.to_rfc3339_opts(chrono::SecondsFormat::Secs, true),
+            cycle_utc: None,
             model: self.model.clone(),
+            source: Some("open_meteo_12deg_visual_cube".to_string()),
+            grid_spacing_deg: Some(self.dlat.abs()),
+            purpose: Some("12° visual grid (globe animation only)".to_string()),
             level_hpa: self.levels_hpa[l_idx],
             lat0: self.lat0,
             lon0: self.lon0,

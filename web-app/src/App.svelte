@@ -213,8 +213,10 @@
     return selectedTrack.points.slice(-36).map((p) => Math.round((p.alt_m / 1000) * 10) / 10);
   });
 
-  const hourlyEcmwfSamples = $derived((ts?.hourly_7d ?? []).slice(-36).map((h) => Number(h.ecmwf_mae_kt.toFixed(1))));
-  const hourlyGfsSamples = $derived((ts?.hourly_7d ?? []).slice(-36).map((h) => Number(h.gfs_mae_kt.toFixed(1))));
+  const hourlyEcmwfSamples = $derived((ts?.hourly_7d ?? []).slice(-36).filter((h) => h.ecmwf_mae_kt != null).map((h) => Number((h.ecmwf_mae_kt as number).toFixed(1))));
+  const hourlyGfsSamples = $derived((ts?.hourly_7d ?? []).slice(-36).filter((h) => h.gfs_mae_kt != null).map((h) => Number((h.gfs_mae_kt as number).toFixed(1))));
+  const archiveSpanTitle = $derived((ts?.span_label || "ARCHIVE").toUpperCase());
+  const rs41Val = $derived(stats?.scoreboard?.rs41_validation ?? null);
 
   const filteredRoster = $derived.by(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -259,10 +261,13 @@
   const statusItems = $derived(
     stats
       ? [
-          { label: "FLOATS", value: stats.active_balloons },
-          { label: "SONDES", value: stats.global_sondes_24h },
+          { label: "FLOATS 6H", value: stats.active_6h_balloons ?? stats.active_balloons },
+          { label: "AIR SONDES", value: stats.airborne_soundings ?? stats.global_sondes_24h },
           { label: "RX MESH", value: stats.global_wspr_rx_24h },
-          { label: "ECMWF", value: `${stats.scoreboard.ecmwf_mae_kt.toFixed(1)}KT` },
+          {
+            label: `ECMWF (N=${stats.scoreboard.samples})`,
+            value: stats.scoreboard.ecmwf_mae_kt != null ? `${stats.scoreboard.ecmwf_mae_kt.toFixed(1)}KT` : "—",
+          },
         ]
       : [
           { label: "FLOATS", value: "—" },
@@ -463,8 +468,8 @@
               />
             </div>
             <div class="model-delta-row">
-              <span class="muted">GFS VS ECMWF</span>
-              {#if stats}
+              <span class="muted">GFS VS ECMWF (0.25° · N={stats?.scoreboard.samples ?? 0})</span>
+              {#if stats && stats.scoreboard.ecmwf_mae_kt != null && stats.scoreboard.gfs_mae_kt != null}
                 <Delta
                   baseline={Number(stats.scoreboard.ecmwf_mae_kt.toFixed(1))}
                   current={Number(stats.scoreboard.gfs_mae_kt.toFixed(1))}
@@ -756,6 +761,21 @@
   <!-- VIEW 3: ARCHIVE -->
   <section class={["view-pane scroll-pane", activeTab === "ARCHIVE" && "is-active"]} aria-hidden={activeTab !== "ARCHIVE"}>
     <div class="arch-view">
+      {#if ts?.methodology_revision_note}
+        <div class="method-notice">
+          <span class="mn-tag">METHODOLOGY v0.3 · NATIVE 0.25° GRIB2</span>
+          <span class="mn-text">{ts.methodology_revision_note}</span>
+        </div>
+      {/if}
+      {#if rs41Val}
+        <div class="rs41-strip">
+          <span class="mn-tag">VAISALA RS41 VALIDATION (N={rs41Val.n_sondes})</span>
+          <span>ECMWF <strong class="c-blue">{rs41Val.ecmwf_mae_kt != null ? `${rs41Val.ecmwf_mae_kt.toFixed(1)}±${(rs41Val.ecmwf_ci95_kt ?? 0).toFixed(1)}` : "—"} KT</strong></span>
+          <span>GFS <strong class="c-mint">{rs41Val.gfs_mae_kt != null ? `${rs41Val.gfs_mae_kt.toFixed(1)}±${(rs41Val.gfs_ci95_kt ?? 0).toFixed(1)}` : "—"} KT</strong></span>
+          <span>ECMWF–GFS Δ <strong>{rs41Val.model_diff_mae_kt != null ? `${rs41Val.model_diff_mae_kt.toFixed(1)} KT` : "—"}</strong></span>
+          <span class="muted">STATUS: {rs41Val.better_model.replaceAll("_", " ").toUpperCase()} · {rs41Val.outliers_excluded} OUTLIERS &gt;85 KT EXCLUDED</span>
+        </div>
+      {/if}
       <div class="arch-top">
         <Panel title="SQLITE WAL ARCHIVE" class="tt-panel-full">
           {#if ts?.archive}
@@ -769,7 +789,7 @@
           {/if}
         </Panel>
 
-        <Panel title="7D HOURLY ECMWF MAE" class="tt-panel-full">
+        <Panel title={`HOURLY ECMWF MAE · ${archiveSpanTitle}`} class="tt-panel-full">
           <div class="arch-spark-row">
             {#if hourlyEcmwfSamples.length}
               <Sparkline
@@ -778,15 +798,17 @@
                 om={omMode === "SIG" ? false : { latest: true, extrema: true }}
               />
               <div class="spark-meta">
-                <div><span class="k">NOW</span><span class="c-blue">{stats?.scoreboard.ecmwf_mae_kt.toFixed(1) ?? "—"} KT</span></div>
-                <div><span class="k">RMSE</span><span>{stats?.scoreboard.ecmwf_rmse_kt.toFixed(1) ?? "—"} KT</span></div>
-                <div><span class="k">SPAN</span><span>{hourlyEcmwfSamples.length}H</span></div>
+                <div><span class="k">NOW (N={stats?.scoreboard.samples ?? 0})</span><span class="c-blue">{stats?.scoreboard.ecmwf_mae_kt != null ? `${stats.scoreboard.ecmwf_mae_kt.toFixed(1)}±${(stats.scoreboard.ecmwf_ci95_kt ?? 0).toFixed(1)}` : "—"} KT</span></div>
+                <div><span class="k">RMSE</span><span>{stats?.scoreboard.ecmwf_rmse_kt != null ? `${stats.scoreboard.ecmwf_rmse_kt.toFixed(1)} KT` : "—"}</span></div>
+                <div><span class="k">SPAN</span><span>{ts?.span_label ?? `${hourlyEcmwfSamples.length}H`}</span></div>
               </div>
+            {:else}
+              <span class="muted">BUILDING CLEAN v0.3 ARCHIVE</span>
             {/if}
           </div>
         </Panel>
 
-        <Panel title="7D HOURLY GFS MAE" class="tt-panel-full">
+        <Panel title={`HOURLY GFS MAE · ${archiveSpanTitle}`} class="tt-panel-full">
           <div class="arch-spark-row">
             {#if hourlyGfsSamples.length}
               <Sparkline
@@ -795,10 +817,12 @@
                 om={omMode === "SIG" ? false : { latest: true, extrema: true }}
               />
               <div class="spark-meta">
-                <div><span class="k">NOW</span><span class="c-mint">{stats?.scoreboard.gfs_mae_kt.toFixed(1) ?? "—"} KT</span></div>
-                <div><span class="k">RMSE</span><span>{stats?.scoreboard.gfs_rmse_kt.toFixed(1) ?? "—"} KT</span></div>
-                <div><span class="k">&gt;15KT</span><span class="c-red">{stats?.scoreboard.high_error_gt15kt ?? 0} LIVE</span></div>
+                <div><span class="k">NOW (N={stats?.scoreboard.samples ?? 0})</span><span class="c-mint">{stats?.scoreboard.gfs_mae_kt != null ? `${stats.scoreboard.gfs_mae_kt.toFixed(1)}±${(stats.scoreboard.gfs_ci95_kt ?? 0).toFixed(1)}` : "—"} KT</span></div>
+                <div><span class="k">RMSE</span><span>{stats?.scoreboard.gfs_rmse_kt != null ? `${stats.scoreboard.gfs_rmse_kt.toFixed(1)} KT` : "—"}</span></div>
+                <div><span class="k">EXCL &gt;85KT</span><span class="c-red">{ts?.outliers_excluded_total ?? 0}</span></div>
               </div>
+            {:else}
+              <span class="muted">BUILDING CLEAN v0.3 ARCHIVE</span>
             {/if}
           </div>
         </Panel>
@@ -806,44 +830,44 @@
 
       <div class="corridor-wrap">
         <div class="tbl-bar">
-          <span class="tab-badge">12 PLANETARY CORRIDORS · 7-DAY WIND VERIFICATION</span>
-          <span class="muted">RED BAR = 15 KT THRESHOLD · PINK FRAME = DATA-SPARSE</span>
+          <span class="tab-badge">REGIONAL PER-CRAFT VERIFICATION · {archiveSpanTitle}</span>
+          <span class="muted">PER-CRAFT MEAN ± 95% CI · NATIVE 0.25° GRIB2 · PINK FRAME = DATA-SPARSE</span>
         </div>
         <div class="corridor-grid">
-          {#each (ts?.corridors_7d ?? []).slice().sort((a, b) => b.ecmwf_mae_kt - a.ecmwf_mae_kt) as c (c.zone)}
+          {#each (ts?.corridors_7d ?? []).slice().sort((a, b) => (b.ecmwf_mae_kt ?? 0) - (a.ecmwf_mae_kt ?? 0)) as c (c.zone)}
             <div class={["corr-card", c.sparse && "sparse"]}>
               <div class="corr-head">
                 <span class="corr-name">{c.zone}</span>
                 {#if c.sparse}<span class="sparse-tag">SPARSE</span>{/if}
               </div>
               <div class="corr-sub">
-                <span>{c.n_obs} OBS · {c.crafts} CRAFTS</span>
-                <span class="c-red">PEAK {c.max_err_kt.toFixed(1)} KT</span>
+                <span>{c.crafts} CRAFTS ({c.n_obs} OBS){c.outliers_excluded ? ` · ${c.outliers_excluded} EXCL` : ""}</span>
+                <span class="c-red">{c.better_model ? c.better_model.replaceAll("_", " ").toUpperCase() : "—"}</span>
               </div>
               <div class="m-channel">
-                <div class="m-label">ECMWF IFS</div>
+                <div class="m-label">ECMWF IFS 0.25°</div>
                 <div class="m-line">
                   <Meter
-                    value={Math.min(30, c.ecmwf_mae_kt)}
+                    value={Math.min(30, c.ecmwf_mae_kt ?? 0)}
                     min={0}
                     max={30}
                     fill="segmented"
                     om={omMode === "SIG" ? false : { threshold: 15, scale: omMode === "OMRO" }}
                   />
-                  <span class="m-val c-blue">{c.ecmwf_mae_kt.toFixed(1)} KT</span>
+                  <span class="m-val c-blue">{c.ecmwf_mae_kt != null ? `${c.ecmwf_mae_kt.toFixed(1)}${c.ecmwf_ci95_kt != null ? `±${c.ecmwf_ci95_kt.toFixed(1)}` : ""}` : "—"} KT</span>
                 </div>
               </div>
               <div class="m-channel">
-                <div class="m-label">NOAA GFS</div>
+                <div class="m-label">NOAA GFS 0.25°</div>
                 <div class="m-line">
                   <Meter
-                    value={Math.min(30, c.gfs_mae_kt)}
+                    value={Math.min(30, c.gfs_mae_kt ?? 0)}
                     min={0}
                     max={30}
                     fill="segmented"
                     om={omMode === "SIG" ? false : { threshold: 15 }}
                   />
-                  <span class="m-val c-mint">{c.gfs_mae_kt.toFixed(1)} KT</span>
+                  <span class="m-val c-mint">{c.gfs_mae_kt != null ? `${c.gfs_mae_kt.toFixed(1)}${c.gfs_ci95_kt != null ? `±${c.gfs_ci95_kt.toFixed(1)}` : ""}` : "—"} KT</span>
                 </div>
               </div>
             </div>
@@ -1600,5 +1624,35 @@
       height: 52dvh;
       min-height: 350px;
     }
+  }
+
+  .method-notice,
+  .rs41-strip {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 10px 16px;
+    padding: 9px 12px;
+    border: 1px solid var(--line);
+    background: rgba(10, 14, 24, 0.85);
+    font-size: 11px;
+    line-height: 1.45;
+    margin-bottom: 10px;
+  }
+  .method-notice {
+    border-left: 3px solid var(--blue, #60a5fa);
+  }
+  .rs41-strip {
+    border-left: 3px solid var(--mint, #34d399);
+  }
+  .mn-tag {
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    color: var(--ink, #e5e7eb);
+    white-space: nowrap;
+  }
+  .mn-text {
+    color: var(--muted, #9ca3af);
+    flex: 1 1 320px;
   }
 </style>

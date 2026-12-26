@@ -6,10 +6,13 @@ use serde::Deserialize;
 use thiserror::Error;
 
 use crate::geo::{
-    drift_wind, haversine_km, planetary_zone, round1, round2, round4, sanitize_id, MS_TO_KT,
+    haversine_km, is_physically_reachable, planetary_zone, round1, round2, round4, sanitize_id,
+    uv_to_wind, MS_TO_KT,
 };
 use crate::model::{RxStation, TrackPoint, UploaderHit};
-use crate::sondehub::{base_callsign, downsample_points, RawBalloon};
+use crate::sondehub::{
+    base_callsign, downsample_points, fit_segment_velocity_ols, split_kinematic_tracks, RawBalloon,
+};
 
 #[derive(Debug, Error)]
 pub enum WsprError {
@@ -35,13 +38,12 @@ struct StatsRow {
 struct TrackRow {
     tx_sign: String,
     slot: u8,
+    band: i16,
     time: String,
-    #[allow(dead_code)]
     tx_loc: String,
     tx_lat: f64,
     tx_lon: f64,
     power: i16,
-    band: i16,
     rx_cnt: u32,
     max_snr: f64,
     max_dist: u32,
@@ -109,35 +111,68 @@ fn band_to_mhz(band: i16) -> Option<f64> {
     }
 }
 
+/// Estimate drift velocity for 4-character WSPR-only tracks using long baselines (150–360 min)
+/// with honest 55 km 4-char Maidenhead uncertainty.
 pub fn enrich_wspr_drift(pts: &mut [TrackPoint]) {
-    for i in 1..pts.len() {
-        let mut best: Option<(f64, f64)> = None;
-        for back in (0..i).rev() {
-            let prev = &pts[back];
-            let curr = &pts[i];
-            let dt = curr.ts - prev.ts;
-            if dt < 9000 {
-                continue;
+    if pts.len() < 2 {
+        return;
+    }
+    for p in pts.iter_mut() {
+        if p.pos_precision_km.is_none() {
+            p.pos_precision_km = Some(55.0);
+        }
+    }
+    let snap = pts.to_vec();
+    for i in 1..snap.len() {
+        let curr = &snap[i];
+        let sigma_pos = curr.pos_precision_km.unwrap_or(55.0);
+        let mut chosen_start: Option<usize> = None;
+
+        let mut j = i;
+        while j > 0 {
+            let next_pt = &snap[j];
+            let prev_pt = &snap[j - 1];
+            if !is_physically_reachable(
+                prev_pt.lat,
+                prev_pt.lon,
+                prev_pt.ts,
+                next_pt.lat,
+                next_pt.lon,
+                next_pt.ts,
+                160.0,
+            ) {
+                break;
             }
+            j -= 1;
+            let dt = curr.ts - snap[j].ts;
             if dt > 28_800 {
                 break;
             }
-            let dist_km = haversine_km(prev.lat, prev.lon, curr.lat, curr.lon);
-            if dist_km < 150.0 {
-                continue;
-            }
-            if let Some((spd_ms, hdg)) =
-                drift_wind(prev.lat, prev.lon, prev.ts, curr.lat, curr.lon, curr.ts)
-            {
-                if spd_ms <= 95.0 {
-                    best = Some((spd_ms, hdg));
-                    break;
+            if dt >= 9000 {
+                let dist_km = haversine_km(snap[j].lat, snap[j].lon, curr.lat, curr.lon);
+                if dist_km >= 140.0 {
+                    chosen_start = Some(j);
+                    if dt >= 14_400 {
+                        break;
+                    }
                 }
             }
         }
-        if let Some((spd_ms, hdg)) = best {
-            pts[i].obs_kt = Some(round1(spd_ms * MS_TO_KT));
-            pts[i].obs_deg = Some(round1(hdg));
+
+        if let Some(s_idx) = chosen_start {
+            let slice = &snap[s_idx..=i];
+            if let Some((vx, vy, sigma_kt)) = fit_segment_velocity_ols(slice, sigma_pos) {
+                let (spd_ms, heading_to, _) = uv_to_wind(vx, vy);
+                if spd_ms <= 95.0 {
+                    pts[i].obs_kt = Some(round1(spd_ms * MS_TO_KT));
+                    pts[i].obs_deg = Some(round1(heading_to));
+                    pts[i].obs_uncertainty_kt = Some(round1(sigma_kt));
+                    pts[i].obs_baseline_min = Some(round1((curr.ts - slice[0].ts) as f64 / 60.0));
+                    pts[i].obs_from_ts = Some(slice[0].ts);
+                    pts[i].obs_from_lat = Some(slice[0].lat);
+                    pts[i].obs_from_lon = Some(slice[0].lon);
+                }
+            }
         }
     }
 }
@@ -145,32 +180,38 @@ pub fn enrich_wspr_drift(pts: &mut [TrackPoint]) {
 pub async fn fetch_wspr_data(client: &Client) -> Result<WsprBundle, WsprError> {
     let q_stats = "SELECT toString(max(time)) AS latest, count() AS spots_24h, uniqExact(rx_sign) AS uniq_rx FROM wspr.rx WHERE time > now() - INTERVAL 24 HOUR FORMAT JSON";
 
+    // Part 4 fix: group strictly by (tx_sign, slot, band) so shared callsigns flying on
+    // different bands (e.g. KJ6MEL on 30m + 10m) are NEVER merged into one teleporting track!
     let q_tracks = "\
         WITH movers AS ( \
-            SELECT tx_sign, toMinute(time) % 10 AS slot \
+            SELECT tx_sign, toMinute(time) % 10 AS slot, band \
             FROM wspr.rx \
             WHERE time > now() - INTERVAL 24 HOUR \
               AND NOT match(tx_sign, '^[01Q].[0-9]') \
               AND tx_sign NOT LIKE '%/%' \
               AND power <= 20 \
               AND length(tx_loc) >= 4 \
-            GROUP BY tx_sign, slot \
+            GROUP BY tx_sign, slot, band \
             HAVING uniqExact(substring(tx_loc, 1, 4)) >= 2 AND uniqExact(time) >= 4 \
         ) \
         SELECT r.tx_sign AS tx_sign, toUInt8(toMinute(r.time) % 10) AS slot, \
+               r.band AS band, \
                toString(r.time) AS time, argMax(r.tx_loc, r.snr) AS tx_loc, \
                avg(r.tx_lat) AS tx_lat, avg(r.tx_lon) AS tx_lon, \
-               any(r.power) AS power, any(r.band) AS band, \
+               any(r.power) AS power, \
                toUInt32(count()) AS rx_cnt, toFloat64(max(r.snr)) AS max_snr, \
                toUInt32(max(r.distance)) AS max_dist, \
                argMax(r.rx_sign, r.snr) AS top_rx_sign, \
                toFloat64(argMax(r.rx_lat, r.snr)) AS top_rx_lat, \
                toFloat64(argMax(r.rx_lon, r.snr)) AS top_rx_lon \
         FROM wspr.rx r \
-        INNER JOIN movers m ON r.tx_sign = m.tx_sign AND (toMinute(r.time) % 10) = m.slot \
+        INNER JOIN movers m \
+          ON r.tx_sign = m.tx_sign \
+         AND (toMinute(r.time) % 10) = m.slot \
+         AND r.band = m.band \
         WHERE r.time > now() - INTERVAL 24 HOUR AND r.power <= 20 \
-        GROUP BY r.tx_sign, slot, r.time \
-        ORDER BY r.tx_sign, slot, r.time \
+        GROUP BY r.tx_sign, slot, r.band, r.time \
+        ORDER BY r.tx_sign, slot, r.band, r.time \
         FORMAT JSON";
 
     let q_rx = "\
@@ -207,18 +248,17 @@ pub async fn fetch_wspr_data(client: &Client) -> Result<WsprBundle, WsprError> {
         .unwrap_or((None, 0, 0));
 
     let track_rows = tracks_res?;
-    let mut grouped: HashMap<(String, u8), Vec<TrackRow>> = HashMap::new();
+    let mut grouped: HashMap<(String, u8, i16), Vec<TrackRow>> = HashMap::new();
     for r in track_rows {
         grouped
-            .entry((r.tx_sign.clone(), r.slot))
+            .entry((r.tx_sign.clone(), r.slot, r.band))
             .or_default()
             .push(r);
     }
 
     let mut tracks = Vec::new();
-    for ((tx_sign, slot), rows) in grouped {
-        let mut pts: Vec<TrackPoint> = Vec::with_capacity(rows.len());
-        let mut last_band = 14i16;
+    for ((tx_sign, slot, band), rows) in grouped {
+        let mut raw_pts: Vec<TrackPoint> = Vec::with_capacity(rows.len());
         let mut last_pwr = 10i16;
         let mut last_rx = 1u32;
         let mut last_snr = None;
@@ -232,14 +272,6 @@ pub async fn fetch_wspr_data(client: &Client) -> Result<WsprBundle, WsprError> {
             let Some((ts, iso)) = parse_ch_time(&r.time) else {
                 continue;
             };
-            if let Some(prev) = pts.last() {
-                let dt = (ts - prev.ts).max(1) as f64;
-                let dist_km = haversine_km(prev.lat, prev.lon, r.tx_lat, r.tx_lon);
-                if dist_km > 450.0 && (dist_km * 1000.0 / dt) > 125.0 {
-                    continue;
-                }
-            }
-            last_band = r.band;
             last_pwr = r.power;
             last_rx = r.rx_cnt;
             last_snr = Some(round1(r.max_snr));
@@ -251,12 +283,11 @@ pub async fn fetch_wspr_data(client: &Client) -> Result<WsprBundle, WsprError> {
                 && r.top_rx_lon.abs() <= 180.0
             {
                 let d_km = round1(haversine_km(r.tx_lat, r.tx_lon, r.top_rx_lat, r.top_rx_lon));
-                // Keep most recent unique hearing stations (up to 6)
                 if let Some(ex) = top_rx.iter_mut().find(|u| u.callsign == r.top_rx_sign) {
                     ex.snr = Some(round1(r.max_snr));
                     ex.dist_km = Some(d_km);
                 } else {
-                    if top_rx.len() >= 6 {
+                    if top_rx.len() >= 8 {
                         top_rx.remove(0);
                     }
                     top_rx.push(UploaderHit {
@@ -270,7 +301,12 @@ pub async fn fetch_wspr_data(client: &Client) -> Result<WsprBundle, WsprError> {
                 }
             }
 
-            pts.push(TrackPoint {
+            let prec_km = if r.tx_loc.trim().len() >= 6 {
+                3.2
+            } else {
+                55.0
+            };
+            raw_pts.push(TrackPoint {
                 ts,
                 iso,
                 lat: round4(r.tx_lat),
@@ -279,6 +315,12 @@ pub async fn fetch_wspr_data(client: &Client) -> Result<WsprBundle, WsprError> {
                 temp_c: None,
                 obs_kt: None,
                 obs_deg: None,
+                obs_uncertainty_kt: None,
+                obs_baseline_min: None,
+                obs_from_ts: None,
+                obs_from_lat: None,
+                obs_from_lon: None,
+                pos_precision_km: Some(prec_km),
                 ecmwf_kt: None,
                 ecmwf_deg: None,
                 gfs_kt: None,
@@ -290,49 +332,93 @@ pub async fn fetch_wspr_data(client: &Client) -> Result<WsprBundle, WsprError> {
             });
         }
 
-        if pts.len() < 4 {
-            continue;
-        }
-        let first = &pts[0];
-        let last = pts.last().unwrap();
-        let net_km = haversine_km(first.lat, first.lon, last.lat, last.lon);
-        if net_km < 80.0 {
-            continue;
-        }
+        // Part 4 fix: split any remaining simultaneous balloons sharing callsign + slot + band
+        // using physical <= 250 kt reachability (+140 km grace for 4-char Maidenhead cell width).
+        let split = split_kinematic_tracks(raw_pts, 140.0);
+        let multi = split.len() > 1;
 
-        let mut sampled = downsample_points(pts, 120);
-        enrich_wspr_drift(&mut sampled);
+        for (t_idx, pts) in split.into_iter().enumerate() {
+            if pts.len() < 4 {
+                continue;
+            }
+            let first = &pts[0];
+            let last = pts.last().unwrap();
+            let net_km = haversine_km(first.lat, first.lon, last.lat, last.lon);
+            if net_km < 80.0 {
+                continue;
+            }
 
-        let id = format!("{}-S{}", tx_sign, slot);
-        let slug = sanitize_id(&id);
-        let mw = (10_f64.powf(last_pwr as f64 / 10.0)).round() as u32;
-        tracks.push(RawBalloon {
-            id,
-            slug,
-            callsign: tx_sign,
-            source: "wspr_live".to_string(),
-            modulation: "WSPR".to_string(),
-            alt_source: "estimated_float".to_string(),
-            hardware_type: Some(format!("WSPR Beacon ({} mW · slot :0{})", mw, slot)),
-            software_name: Some("wspr.live ClickHouse".to_string()),
-            detail: Some(format!(
-                "4-char Maidenhead HF track · {} dBm ({} mW) · max hop {:.0} km · altitude assumed 12 km / 200 hPa",
-                last_pwr, mw, max_dist_km
-            )),
-            comment: None,
-            batt_v: None,
-            sats: None,
-            power_dbm: Some(last_pwr),
-            days_aloft: None,
-            launch_date: None,
-            frequency_mhz: band_to_mhz(last_band),
-            rx_count: last_rx,
-            max_rx_km: if max_dist_km > 0.0 { Some(round1(max_dist_km)) } else { None },
-            snr: last_snr,
-            uploaders: top_rx,
-            points: sampled,
-        });
+            let mut sampled = downsample_points(pts, 120);
+            enrich_wspr_drift(&mut sampled);
+
+            let id = if multi {
+                format!("{}-S{}-B{}-T{}", tx_sign, slot, band, t_idx + 1)
+            } else {
+                format!("{}-S{}-B{}", tx_sign, slot, band)
+            };
+            let slug = sanitize_id(&id);
+            let mw = (10_f64.powf(last_pwr as f64 / 10.0)).round() as u32;
+            tracks.push(RawBalloon {
+                id,
+                slug,
+                callsign: tx_sign.clone(),
+                source: "wspr_live".to_string(),
+                modulation: "WSPR".to_string(),
+                alt_source: "estimated_float".to_string(),
+                hardware_type: Some(format!(
+                    "WSPR Beacon ({} mW · slot :0{} · {} MHz)",
+                    mw, slot, band
+                )),
+                software_name: Some("wspr.live ClickHouse".to_string()),
+                detail: Some(format!(
+                    "4-char Maidenhead HF track · {} dBm ({} mW) · {} MHz · max hop {:.0} km · altitude assumed 12 km / 200 hPa",
+                    last_pwr, mw, band, max_dist_km
+                )),
+                comment: None,
+                batt_v: None,
+                sats: None,
+                power_dbm: Some(last_pwr),
+                days_aloft: None,
+                launch_date: None,
+                frequency_mhz: band_to_mhz(band),
+                rx_count: last_rx,
+                max_rx_km: if max_dist_km > 0.0 {
+                    Some(round1(max_dist_km))
+                } else {
+                    None
+                },
+                snr: last_snr,
+                uploaders: top_rx.clone(),
+                points: sampled,
+            });
+        }
     }
+
+    // Deduplicate multi-band transmitters on the SAME physical balloon:
+    // if two WSPR tracks share (callsign, slot) on different bands AND their latest
+    // fixes are within 160 km, keep the higher-fix-count track as the canonical craft.
+    tracks.sort_by_key(|t| std::cmp::Reverse(t.points.len()));
+    let mut dedup_tracks: Vec<RawBalloon> = Vec::with_capacity(tracks.len());
+    for tr in tracks {
+        let Some(last_new) = tr.points.last() else {
+            continue;
+        };
+        let slot_prefix = tr.id.split("-B").next().unwrap_or(&tr.id);
+        let same_physical = dedup_tracks.iter().any(|ex| {
+            let ex_prefix = ex.id.split("-B").next().unwrap_or(&ex.id);
+            if ex_prefix != slot_prefix {
+                return false;
+            }
+            ex.points
+                .last()
+                .map(|el| haversine_km(last_new.lat, last_new.lon, el.lat, el.lon) <= 160.0)
+                .unwrap_or(false)
+        });
+        if !same_physical {
+            dedup_tracks.push(tr);
+        }
+    }
+    let tracks = dedup_tracks;
 
     let rx_rows = rx_res?;
     let rx_stations: Vec<RxStation> = rx_rows

@@ -289,6 +289,10 @@ impl PointWindCache {
             heading_to_deg: round1(heading_to),
             temp_c,
             pressure_hpa: round1(p),
+            source: Some(format!("open_meteo_1deg_{}", model)),
+            grid_spacing_deg: Some(1.0),
+            cycle_utc: None,
+            path_averaged: Some(false),
         })
     }
 }
