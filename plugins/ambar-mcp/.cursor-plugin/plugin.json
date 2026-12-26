@@ -1,7 +1,7 @@
 {
   "name": "ambar",
-  "version": "0.1.0",
-  "description": "Live global 10–35 km upper-air telemetry & ECMWF/GFS wind verification MCP (https://ambarmesh.com/mcp).",
+  "version": "0.4.0",
+  "description": "Live global 10\u201335 km upper-air telemetry, native 0.25\u00b0 ECMWF vs. GFS disagreement tie-breakers & vertical CAT profiles (https://ambarmesh.com/mcp).",
   "author": {
     "name": "Maplore",
     "url": "https://ambarmesh.com"

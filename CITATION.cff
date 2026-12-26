@@ -9,8 +9,8 @@ authors:
 repository-code: "https://github.com/maplore/ambar-mesh"
 url: "https://ambarmesh.com/"
 license: Apache-2.0
-version: "0.2.0"
-date-released: "2026-12-24"
+version: "0.4.0"
+date-released: "2026-12-26"
 keywords:
   - pico-balloon
   - radiosonde
@@ -20,7 +20,9 @@ keywords:
   - meteorology
   - ecmwf
   - gfs
+  - grib2
   - rust
   - sqlite
   - mcp
+  - openapi
   - earth-observation
