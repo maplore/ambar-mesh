@@ -24,6 +24,7 @@ export function getRefBucket() {
     if (!raw || raw.includes("ambarmesh.com")) bucket = "direct";
     else if (raw.includes("t.co") || raw.includes("twitter.com") || raw.includes("x.com")) bucket = "t.co";
     else if (raw.includes("maplore.in")) bucket = "maplore.in";
+    else if (raw.includes("opennisar.org")) bucket = "opennisar.org";
     else if (raw.includes("github.com")) bucket = "github";
     else if (raw.includes("reddit.com")) bucket = "reddit";
     else if (raw.includes("ycombinator.com")) bucket = "hn";

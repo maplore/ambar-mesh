@@ -329,7 +329,17 @@
 <!-- Rock-solid 3-column grid masthead (center tabs NEVER shift even 1px!) -->
 <header class="masthead">
   <div class="mast-left">
-    <span class="wordmark">AMBAR MESH</span>
+    <span class="brand-grp">
+      <span class="wordmark">AMBAR MESH</span>
+      <a
+        class="by-maplore"
+        href="https://maplore.in/"
+        target="_blank"
+        rel="noopener"
+        title="Maplore — India Ground, Climate & Civic Observatory"
+        onclick={() => trackEvent("maplore_click", { loc: "masthead" })}
+      >MAPLORE ↗</a>
+    </span>
     <span class="live-slot">
       <Live state={loadError ? "offline" : stillMode ? "held" : "live"} om={{ word: true }} />
     </span>
@@ -498,6 +508,12 @@
             </a>
             <a class="act-btn" href="https://github.com/maplore/ambar-mesh" target="_blank" rel="noopener" onclick={() => trackEvent("github_click", { loc: "panel" })}>
               <span>OPEN SOURCE / STAR GITHUB</span><span class="muted">↗</span>
+            </a>
+            <a class="act-btn" href="https://maplore.in/" target="_blank" rel="noopener" onclick={() => trackEvent("maplore_click", { loc: "panel" })}>
+              <span>MAPLORE OBSERVATORY · INDIA</span><span class="c-mint">↗</span>
+            </a>
+            <a class="act-btn" href="https://opennisar.org/" target="_blank" rel="noopener" onclick={() => trackEvent("opennisar_click", { loc: "panel" })}>
+              <span>OPENNISAR · 747 KM RADAR</span><span class="c-blue">↗</span>
             </a>
             <a class="act-btn" href="mailto:hello@maplore.in?subject=Ambar%20Mesh%20—%20Institutional%20%2F%20Feeder%20Inquiry" onclick={() => trackEvent("contact_click", { loc: "panel" })}>
               <span>RESEARCH / GRANT INQUIRY</span><span class="muted">✉</span>
@@ -871,11 +887,32 @@
     align-items: center;
     gap: 8px;
   }
+  .brand-grp {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
   .wordmark {
     font-size: 16px;
     line-height: 20px;
     color: var(--ink);
     letter-spacing: 0.14em;
+  }
+  .by-maplore {
+    font-size: 10px;
+    line-height: 1;
+    letter-spacing: 0.08em;
+    color: var(--muted);
+    border: 1px solid var(--line-dim);
+    padding: 3px 6px;
+    text-decoration: none;
+    white-space: nowrap;
+  }
+  .by-maplore:hover {
+    border-color: var(--green);
+    color: var(--green);
+    text-decoration: none;
   }
   .live-slot {
     display: inline-flex;
@@ -1481,6 +1518,7 @@
       width: 100%;
       justify-content: space-between;
     }
+    .live-slot { width: auto; }
     .utc-slot { display: none; }
     .mast-nav {
       width: 100%;
