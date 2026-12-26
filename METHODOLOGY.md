@@ -14,15 +14,15 @@ Every 5 minutes, `ambar-ingest run` pulls three open feeds in parallel:
 2. **SondeHub Amateur & Radiosondes (`api.v2.sondehub.org`):**
    - Fetches active amateur high-altitude float telemetry (APRS, Horus Binary, LoRa, WSPR bridges) and operational synoptic weather radiosondes (Vaisala RS41, Meteomodem M20, iMet-4, Meisei, Changwang).
    - Retains vertical ascent/descent profiles (altitude, temperature, humidity, wind vector, pressure, SNR, battery voltage).
-3. **Operational NWP Upper-Air Wind Grids (Open-Meteo):**
-   - Fetches **ECMWF IFS 0.25°** and **NOAA GFS** upper-air wind components `(u, v)` across standard pressure levels (`300`, `250`, `200`, `150`, `100 hPa`) plus a global `250 hPa` (`~10.4 km`) jet-stream grid (`jet_250.json`).
-   - Responses are cached locally on disk with TTL eviction (`--cache-dir`) to stay gentle on upstream providers.
+3. **Native 0.25° Operational NWP GRIB2 Grids (`crates/ambar-core/src/native_grib.rs`):**
+   - Directly downloads 6-hourly **ECMWF IFS 0.25° Open Data** (`oper`, CC BY 4.0, `data.ecmwf.int/forecasts`) and **NOAA GFS 0.25°** (Public Domain) GRIB2 byte-ranges for `u`, `v`, temperature `t`, and geopotential height `gh`/`HGT` across five standard pressure levels (`300`, `250`, `200`, `150`, `100 hPa`), storing compact `AMBGRID2` grids for sub-millisecond bilinear evaluation.
+   - The coarse 12° global `jet_250.json` grid is used solely for WebGL globe ribbon animation and explicitly labelled `"12° visual grid"` — never for scoring or point lookups.
 
 ---
 
 ## 2. Barometric Altitude & Vertical Interpolation
 
-Each observed craft reports geometric or GPS altitude `z` (meters). To match standard NWP pressure levels without requiring an external radiosonde sounding at the exact point, `ambar-core::geo` converts altitude `z` to barometric pressure `P(z)` using the **International Standard Atmosphere (ISA)**:
+Each observed craft reports geometric/GPS altitude `z` (meters) or barometric pressure. When native 0.25° geopotential height grids (`gh`/`HGT`) are present, `ambar-core` matches `z` directly against local model geopotential height at the craft's exact `(lat, lon, t)` before log-pressure interpolation — eliminating 500–1,200 m tropical/subtropical ISA height mismatches. When pressure fallback is needed, `ambar-core::geo` applies the **International Standard Atmosphere (ISA)**:
 
 - **Troposphere (`z ≤ 11,000 m`):**
   `P(z) = 1013.25 · (1 - 0.0065 · z / 288.15)^5.25588` hPa
@@ -40,13 +40,14 @@ Between bracketing pressure levels `(P_lo, P_hi)`, model wind vectors `(u, v)` a
 Raw amateur radio telemetry contains quantization noise that can easily fabricate fake forecast errors if not filtered strictly. Ambar enforces four hard hygiene gates:
 
 1. **Minimum Baseline for Grid-Quantized Drift:**
-   A 6-character Maidenhead locator covers roughly `4.6 km × 9.3 km` at mid-latitudes. Taking derivatives between adjacent 10-minute spots produces massive grid-step jitter. `ambar-core` computes observed ground drift velocity `(obs_kt, obs_deg)` across a minimum **40-minute** and **20 km** geodesic baseline.
+   A 6-character Maidenhead locator covers roughly `4.6 km × 9.3 km` at mid-latitudes. Taking short two-point finite differences produces substantial grid-step sawtooth jitter. Starting in v0.3.0, `ambar-core` fits observed balloon ground drift velocity `(obs_kt, obs_deg)` using a **90–180 minute local tangent-plane ordinary least-squares (OLS)** regression with explicit per-fix uncertainty (`obs_uncertainty_kt`), compared against Simpson path-averaged native `0.25°` model winds along the same flight segment. A hard `<= 250 kt` kinematic jump guard rejects corrupted positions and shared-callsign teleports.
 2. **Coarse 4-Character Track Exclusion:**
    Floats reporting only 4-character Maidenhead grids (`~110 km × 220 km`) or lacking verified altitude telemetry are tagged `alt_source = "estimated_float"` and **excluded from headline MAE/RMSE error scoreboards and corridor rankings**.
 3. **Strict Headline Verification Filter:**
-   Headline verification metrics and time-series rollups (`timeseries.json`) include only observations where:
-   - `alt_source IN ('telemetry', 'sonde_wind')` (true GPS/telemetry altitude on floats, or synoptic radiosondes passing through the `8.0–15.5 km` jet layer), and
-   - `err_ecmwf_kt <= 85.0` and `err_gfs_kt <= 85.0` (guards against corrupted single-packet GPS jumps).
+   Headline verification metrics and time-series rollups (`timeseries.json`) aggregate by **independent craft** (reporting `n_crafts` and 95% confidence intervals so correlated fixes from one balloon never dominate the average), validate continuously against Vaisala RS41 radiosondes evaluated at their exact `8.0–15.5 km` wind-fix coordinates `(wind_lat, wind_lon, wind_alt_m, wind_ts)`, and include only observations where:
+   - `alt_source IN ('telemetry', 'sonde_wind')`, and
+   - `err_ecmwf_kt <= 85.0` and `err_gfs_kt <= 85.0` (with every excluded outlier explicitly counted in `outliers_excluded`).
+   - Model comparisons report `better_model = "inconclusive"` unless the gap exceeds the combined uncertainty.
 4. **Vector Wind Error Definition:**
    Errors are computed in **full 2D vector space** (capturing both speed and direction mismatches), not scalar speed difference alone:
    - `err_kt = hypot(u_obs - u_model, v_obs - v_model)`

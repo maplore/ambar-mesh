@@ -108,7 +108,10 @@
           <tr><td><code>search_radiosondes</code></td><td>Filter 24-hour operational weather radiosondes (Vaisala RS41, Meteomodem M20, iMet-4, Meisei, Changwang) by region or model.</td></tr>
           <tr><td><code>get_hf_listeners</code></td><td>Volunteer wideband HF SDR receivers (Web-888, KiwiSDR, UberSDR) by band (20m/15m/10m) or longest skywave decode.</td></tr>
           <tr><td><code>get_jet_stream_point</code></td><td>Bilinear interpolation of the live global 250 hPa ECMWF IFS jet stream (speed kt, bearing, u/v) at any lat/lon.</td></tr>
-          <tr><td><code>get_wind_verification_history</code></td><td>Multi-day SQLite WAL hourly ECMWF vs. GFS verification series and 12-corridor remote-sky error rankings.</td></tr>
+          <tr><td><code>get_wind_verification_history</code></td><td>Per-craft SQLite WAL hourly ECMWF 0.25° vs. GFS 0.25° verification series with 95% CIs, outlier disclosure, and regional corridor rankings over the real archive span.</td></tr>
+          <tr><td><code>get_sky_above</code></td><td>"What is above me right now?" — live native 0.25° 300–100 hPa ECMWF &amp; GFS vertical profile, shear &amp; Richardson CAT proxy (not for navigation), nearby balloons, airborne sondes, and HF SDR reception diagnosis.</td></tr>
+          <tr><td><code>get_model_disagreement</code></td><td>Global native 0.25° |ECMWF − GFS| 250 hPa disagreement hotspots plus live balloon/RS41 physical tie-breaker verifications.</td></tr>
+          <tr><td><code>get_reception_blindspots</code></td><td>India &amp; Monsoon (7 sub-corridors) and global open upper-air SDR reception blind-spot index with RTL-SDR / Web-888 recruitment targets.</td></tr>
         </tbody>
       </table>
     </div>
@@ -135,7 +138,18 @@
         <span>"Which volunteer HF SDR stations are decoding the furthest stratospheric WSPR signals on 20m?"</span>
         <button type="button" class="tab copy-btn" data-copy="Which volunteer HF SDR stations are decoding the furthest stratospheric WSPR signals on 20m?">Copy</button>
       </div>
+      <div class="prompt-item">
+        <span>"What is flying above New Delhi (28.61°N, 77.21°E) right now — including 300–100 hPa jet winds, shear, nearby balloons, and open reception gaps?"</span>
+        <button type="button" class="tab copy-btn" data-copy="What is flying above New Delhi (28.61°N, 77.21°E) right now — including 300–100 hPa jet winds, shear, nearby balloons, and open reception gaps?">Copy</button>
+      </div>
+      <div class="prompt-item">
+        <span>"Where do ECMWF IFS 0.25° and NOAA GFS 0.25° disagree most right now, and which live balloons or RS41 radiosondes settled the forecast?"</span>
+        <button type="button" class="tab copy-btn" data-copy="Where do ECMWF IFS 0.25° and NOAA GFS 0.25° disagree most right now, and which live balloons or RS41 radiosondes settled the forecast?">Copy</button>
+      </div>
     </div>
+
+    <h2>Versioned REST API (OpenAPI 3.1)</h2>
+    <p>Every MCP tool is also available as a keyless, client-neutral JSON REST endpoint sharing the exact same Rust core: <a href="/api/v1/openapi.json"><code>/api/v1/openapi.json</code></a> · <a href="/api/v1/status"><code>/api/v1/status</code></a> · <a href="/api/v1/sky-above?lat=28.61&amp;lon=77.21"><code>/api/v1/sky-above</code></a> · <a href="/api/v1/disagreement"><code>/api/v1/disagreement</code></a> · <a href="/api/v1/blindspots?region=india"><code>/api/v1/blindspots</code></a> · <a href="/api/v1/scorecard"><code>/api/v1/scorecard</code></a>.</p>
 
     <footer>
       <span>Ambar Mesh by <a href="https://maplore.in/" target="_blank" rel="noopener" data-funnel="maplore_click">Maplore</a> · <a href="https://maplore.in/ground-check/" target="_blank" rel="noopener" data-funnel="maplore_click">Ground Check ↗</a> · <a href="https://opennisar.org/" target="_blank" rel="noopener" data-funnel="opennisar_click">OpenNISAR ↗</a> · <a href="/guide/" data-funnel="guide_click">Field Guide</a> · <a href="https://github.com/maplore/ambar-mcp" target="_blank" rel="noopener" data-funnel="github_click">Plugin Repo</a> · <a href="/privacy/">Privacy</a> · <a href="/terms/">Terms</a> · <a href="/llms.txt">llms.txt</a></span>

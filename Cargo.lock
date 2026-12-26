@@ -32,7 +32,7 @@ dependencies = [
 
 [[package]]
 name = "ambar-core"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "chrono",
  "grib",
@@ -47,7 +47,7 @@ dependencies = [
 
 [[package]]
 name = "ambar-ingest"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ambar-core",
  "chrono",
@@ -62,7 +62,7 @@ dependencies = [
 
 [[package]]
 name = "ambar-mcp"
-version = "0.3.0"
+version = "0.4.0"
 dependencies = [
  "ambar-core",
  "axum",

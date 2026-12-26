@@ -9,18 +9,18 @@ flowchart LR
   subgraph Feeds["Public Telemetry & NWP Feeds"]
     WSPR["WSPR Live ClickHouse SQL<br/>(20 mW HF solar pico balloons)"]
     SH["SondeHub & SondeHub Amateur<br/>(403 MHz radiosondes + APRS/Horus)"]
-    OM["Open-Meteo Pressure Levels<br/>(ECMWF IFS 0.25° & NOAA GFS)"]
+    OM["Native 0.25° GRIB2 Open Data<br/>(ECMWF IFS CC BY 4.0 & NOAA GFS)"]
   end
 
   subgraph Rust["Pure-Rust Engine (Apache-2.0)"]
-    ING["ambar-ingest<br/>5-min poll · ~45 MB RSS"]
-    CORE["ambar-core<br/>Maidenhead · ISA hPa · RK2 drift"]
+    ING["ambar-ingest<br/>5-min poll · native GRIB2 + SQLite WAL"]
+    CORE["ambar-core<br/>0.25° GRIB2 · OLS drift · CAT · Blindspots"]
     SQL["SQLite WAL Archive<br/>(embedded rusqlite, zero DB daemon)"]
-    MCP["ambar-mcp<br/>Keyless Streamable HTTP MCP"]
+    MCP["ambar-mcp<br/>10-Tool MCP + /api/v1/* OpenAPI 3.1 REST"]
   end
 
   subgraph Clients["Public Interfaces"]
-    JSON["Static Snapshot JSON<br/>fleet · rx · jet_250 · timeseries · status"]
+    JSON["Atomic Snapshots + AMBGRID2<br/>fleet · disagreement · blindspots · rx · status"]
     UI["Svelte 5 Observatory (web-app/)<br/>MapLibre GL 5 · Cosmic Optics · Web Audio"]
     GUIDE["Citizen Field Guide (/guide/)"]
     AGENTS["AI Agents<br/>Claude · ChatGPT · Grok · Hermes · Cursor"]
@@ -42,8 +42,8 @@ flowchart LR
 
 ### 1. `crates/ambar-core` (Domain & Atmospheric Physics)
 - **Telemetry normalization:** Decodes WSPR Type 1/2/3 solar pico-balloon telemetry (6-character Maidenhead grids, solar voltage, altitude, board temperature) alongside SondeHub Amateur balloons and operational 403 MHz weather radiosondes (`Vaisala RS41`, `Meteomodem M20`, `iMet-4`, `Meisei`, `Changwang`).
-- **Wind verification (`wind.rs`):** Maps geometric altitude to International Standard Atmosphere (ISA) log-pressure brackets (`300–100 hPa`), batches Open-Meteo ECMWF IFS 0.25° and NOAA GFS Seamless queries with a spatial-temporal cell cache, and computes observed-vs-forecast vector error (`MAE` and `RMSE` in knots).
-- **Drift hygiene:** Requires a minimum 40-minute and 20 km baseline to damp 6-character Maidenhead quantization noise; coarse 4-character tracks are strictly excluded from headline verification benchmarks.
+- **Native 0.25° GRIB2 wind engine (`native_grib.rs`, `wind.rs`):** Directly downloads and decodes 6-hourly **ECMWF IFS 0.25° Open Data** (CC BY 4.0) and **NOAA GFS 0.25°** (Public Domain) GRIB2 byte-ranges (`u`, `v`, `t`, `gh`/`HGT` at `300–100 hPa`), matching craft altitude to local model geopotential height before log-pressure vector interpolation. The coarse 12° `jet_250.json` grid is strictly restricted to WebGL globe animation.
+- **Drift hygiene & physical analysis (`wspr.rs`, `analysis.rs`):** Estimates grid-quantized balloon drift via 90–180 minute local tangent-plane OLS with per-fix uncertainty (`obs_uncertainty_kt`) against Simpson path-averaged native `0.25°` model winds, splits shared WSPR callsigns by band + kinematics (`<= 250 kt` jump guard), scores radiosondes at their exact `8.0–15.5 km` wind fix, and computes live ECMWF-vs-GFS disagreement tie-breakers, 5-level vertical shear/CAT proxies (`NOT FOR NAVIGATION`), and India/Monsoon reception blind spots.
 - **Trajectory advection (`advect.rs`):** Antimeridian-safe 2nd-order Runge-Kutta (RK2) hourly forward drift forecasts (`+12h`, `+24h`, `+36h`, `+48h`) advected along the live global 250 hPa jet stream.
 - **Embedded archive (`archive.rs`):** Append-only SQLite WAL (`rusqlite` bundled) storing deduplicated craft observations, hourly verification ticks, and corridor rollups inside a single file with zero external database server.
 
@@ -53,7 +53,7 @@ flowchart LR
 
 ### 3. `crates/ambar-mcp` (Keyless Streamable HTTP MCP Server)
 - Read-only JSON-RPC 2.0 Streamable HTTP server (`POST /mcp`, discovery card at `GET /mcp/server-card`) backed directly by the static snapshots and read-only SQLite WAL connection.
-- Exposes 7 strictly read-only tools (`get_observatory_status`, `search_balloons`, `get_balloon_detail`, `search_radiosondes`, `get_hf_listeners`, `get_jet_stream_point`, `get_wind_verification_history`) plus onboarding prompts.
+- Exposes **10 strictly read-only MCP tools** (`get_observatory_status`, `get_sky_above`, `get_model_disagreement`, `get_reception_blindspots`, `search_balloons`, `get_balloon_detail`, `search_radiosondes`, `get_hf_listeners`, `get_jet_stream_point`, `get_wind_verification_history`), 7 guided prompts, and a unified **OpenAPI 3.1 REST API (`/api/v1/*`)** over a zero-copy `Arc<SnapshotCache>`.
 - Companion config-only manifests live under `plugins/ambar-mcp/` (zero executable code).
 
 ### 4. `web-app/` (Observatory UI) & `web/guide/` (Citizen Field Guide)

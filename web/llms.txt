@@ -1,34 +1,55 @@
 # Ambar Mesh
 
-> Live global upper-air observatory (10 to 35 km) and verified ECMWF vs. NOAA GFS wind forecast-error time-series archive.
+> Live global upper-air observatory (10 to 35 km), native 0.25° ECMWF IFS vs. NOAA GFS wind verification engine, model disagreement tie-breakers, and India/Monsoon reception blind-spot monitor.
 
-Ambar fuses open global radio telemetry every five minutes inside a single compiled Rust binary: solar superpressure pico balloons (HF WSPR & APRS), synoptic meteorological radiosondes (403 MHz Vaisala RS41, Meteomodem M20, iMet-4, Meisei, Changwang), and ~1,900 volunteer ground SDR listening stations. Every verified airborne fix is converted to barometric pressure via the International Standard Atmosphere and compared against operational ECMWF IFS 0.25° and NOAA GFS upper-air wind forecasts, with results logged permanently into an embedded SQLite WAL and daily NDJSON archive.
+Ambar fuses open global radio telemetry every five minutes inside a pure-Rust engine: solar superpressure pico balloons (HF WSPR & APRS), operational synoptic meteorological radiosondes (403 MHz Vaisala RS41, Meteomodem M20, iMet-4, Meisei, Changwang), and ~1,900 volunteer ground HF SDR listening stations. Every verified airborne fix is scored directly against native 0.25° ECMWF IFS Open Data (CC BY 4.0) and NOAA GFS (Public Domain) GRIB2 grids across 300–100 hPa using local geopotential heights, with 90–180 minute OLS drift estimation for grid-quantized balloons and permanent logging into an embedded SQLite WAL archive.
 
 ## Primary Views
 
-- Live 3D Globe & Optics (`Sky`): https://ambarmesh.com/#sky
-- Live Guided Tour (`Tour`): https://ambarmesh.com/#tour
-- 0–35 km Vertical Cross-Section, Forecast Error Interferometer & Historical Archive (`Altitude`): https://ambarmesh.com/#altitude
-- Citizen Upper-Air Field Guide, Hardware Specs & DIY Launch Handbook (`Guide`): https://ambarmesh.com/#guide
+- Live 3D Globe, Model Tie-Breakers & Blind-Spot Observatory: https://ambarmesh.com/
+- Citizen Upper-Air Field Guide, Hardware Specs & DIY Launch Handbook: https://ambarmesh.com/guide/
+- MCP & OpenAPI 3.1 Developer Docs: https://ambarmesh.com/mcp/
 
-## Machine-Readable Live JSON Endpoints (Refreshed Every 5 Minutes)
+## Versioned OpenAPI 3.1 REST API (Keyless, Strictly Read-Only)
+
+Shares the exact same Rust core and snapshot cache as the MCP server:
+
+- OpenAPI 3.1 Specification: https://ambarmesh.com/api/v1/openapi.json
+- Live Observatory Status & RS41 Validation Scoreboard: https://ambarmesh.com/api/v1/status
+- "What Is Above Me Right Now?" 5-Level Column & CAT Shear Proxy: https://ambarmesh.com/api/v1/sky-above?lat=28.6139&lon=77.2090
+- Live Global 250 hPa ECMWF vs. GFS Model Disagreement & Tie-Breakers: https://ambarmesh.com/api/v1/disagreement
+- India & Monsoon + Global Reception Blind-Spot Map: https://ambarmesh.com/api/v1/blindspots?region=india
+- Citable Wind Forecast Verification Scorecard: https://ambarmesh.com/api/v1/scorecard
+- Active Solar Pico Balloons (`window=live_1h|recent_6h|last_24h`): https://ambarmesh.com/api/v1/balloons
+- Operational Weather Radiosondes (airborne-first): https://ambarmesh.com/api/v1/sondes
+- Native 0.25° 250 hPa Jet-Stream Lookup: https://ambarmesh.com/api/v1/jet?lat=28.6139&lon=77.2090
+- SQLite Verification History & Regional Corridors: https://ambarmesh.com/api/v1/verification
+- Global Volunteer HF SDR Listeners: https://ambarmesh.com/api/v1/listeners
+
+## Machine-Readable Live Snapshot Files (Refreshed Every 5 Minutes)
 
 - Full reference for language models: https://ambarmesh.com/llms-full.txt
-- Active fleet, radiosondes & mission counts: https://ambarmesh.com/data/fleet.json
+- Active fleet, radiosondes & independent craft scoreboards: https://ambarmesh.com/data/fleet.json
+- Global 250 hPa model disagreement hotspots & physical tie-breakers: https://ambarmesh.com/data/disagreement.json
+- India/Monsoon & global reception blind-spot metrics: https://ambarmesh.com/data/blindspots.json
 - Ground HF SDR receiver mesh (~1,900 stations): https://ambarmesh.com/data/rx_stations.json
-- Live 250 hPa ECMWF global jet-stream grid: https://ambarmesh.com/data/jet_250.json
-- Verified historical forecast-error time-series & 7-day corridor MAE: https://ambarmesh.com/data/timeseries.json
+- 12° visual 250 hPa jet-stream animation grid: https://ambarmesh.com/data/jet_250.json
+- Verified historical forecast-error time-series & corridor rollups: https://ambarmesh.com/data/timeseries.json
 - Pipeline health, freshness & archive counts: https://ambarmesh.com/data/status.json
 - Individual 72h track history + 48h RK2 float forecasts: https://ambarmesh.com/data/tracks/{slug}.json
 
-## Licensing & Attribution
-
-- Data & verified forecast-error time-series: CC BY 4.0 (Ambar Mesh / Maplore)
-- Software: MIT
-- Upstream open networks: WSPR Live (db1.wspr.live), SondeHub (api.v2.sondehub.org), Open-Meteo (ECMWF IFS 0.25° & NOAA GFS)
 ## Keyless Streamable HTTP MCP Server
+
 - Endpoint: https://ambarmesh.com/mcp (POST JSON-RPC 2.0, keyless, strictly read-only)
 - Server Card: https://ambarmesh.com/mcp/server-card
 - Discovery Manifest: https://ambarmesh.com/.well-known/mcp.json
 - Connect Guide: https://ambarmesh.com/mcp/
-- Tools (7): get_observatory_status, search_balloons, get_balloon_detail, search_radiosondes, get_wind_verification_history, get_hf_listeners, get_jet_stream_point
+- Tools (10): get_observatory_status, get_sky_above, get_model_disagreement, get_reception_blindspots, search_balloons, get_balloon_detail, search_radiosondes, get_wind_verification_history, get_hf_listeners, get_jet_stream_point
+
+## Licensing, Attribution & Safety
+
+- Software: Apache-2.0 (https://github.com/maplore/ambar-mesh)
+- Live telemetry snapshots & verification outputs: CC BY 4.0 (Ambar Mesh / Maplore)
+- Upstream open sources: WSPR Live (db1.wspr.live), SondeHub (api.v2.sondehub.org), ECMWF IFS 0.25° Open Data (CC BY 4.0, data.ecmwf.int), NOAA GFS 0.25° (Public Domain, NOMADS/AWS)
+- Safety notice: All upper-air wind, shear, and clear-air turbulence (CAT) diagnostics are strictly for research and education — NOT FOR AVIATION NAVIGATION OR FLIGHT DISPATCH.
+- Contact: hello@maplore.in

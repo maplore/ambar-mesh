@@ -307,6 +307,16 @@ impl NativeStepGrid {
         Some((u, v, temp_c, eff_p))
     }
 
+    pub fn sample_geopotential_m(&self, lat: f64, lon: f64, pressure_hpa: u16) -> Option<f64> {
+        let li = self
+            .header
+            .levels_hpa
+            .iter()
+            .position(|&p| p == pressure_hpa)?;
+        let (y0, x0, x1, wx, wy) = self.spatial_weights(lat, lon)?;
+        self.bilerp_gh(li, y0, x0, x1, wx, wy)
+    }
+
     pub fn sample_uv_temp(
         &self,
         lat: f64,

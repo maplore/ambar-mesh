@@ -1,7 +1,7 @@
 {
   "name": "ambar",
-  "version": "0.1.0",
-  "description": "Connects AI assistants to Ambar Mesh's live global 10–35 km upper-air observatory (keyless Streamable HTTP at https://ambarmesh.com/mcp): active solar pico balloons, 24h weather radiosondes, volunteer wideband HF SDR listeners, 250 hPa ECMWF jet stream interpolation, and embedded SQLite ECMWF IFS vs. NOAA GFS wind verification history.",
+  "version": "0.4.0",
+  "description": "Connects AI assistants to Ambar Mesh's live global 10\u201335 km upper-air observatory (keyless Streamable HTTP at https://ambarmesh.com/mcp): 10 read-only tools covering native 0.25\u00b0 ECMWF IFS vs. NOAA GFS wind verification, live model disagreement tie-breakers, 5-level vertical wind/CAT profiles, India/Monsoon reception blind-spots, active solar pico balloons, 24h RS41 radiosondes, and ~1,900 volunteer HF SDR listeners.",
   "author": {
     "name": "Maplore",
     "url": "https://ambarmesh.com"

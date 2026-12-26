@@ -1,52 +1,67 @@
-# Ambar Mesh — Full Machine & Research Reference
+# Ambar Mesh — Full Machine & Research Reference (v0.4.0)
 
 Canonical URL: https://ambarmesh.com/
+Repository: https://github.com/maplore/ambar-mesh
 Maintainer: Maplore (https://maplore.in/)
-Refresh Cadence: Every 5 minutes via pure-Rust binary (`ambar-ingest`, ~42 MB RSS, SQLite WAL + append-only daily NDJSON)
+Contact: hello@maplore.in
+Refresh Cadence: Every 5 minutes via pure-Rust binary (`ambar-ingest`, SQLite WAL + append-only daily NDJSON)
 
 ## 1. What Ambar Measures
 
-Ambar tracks three physical upper-air and ground observing networks simultaneously and benchmarks real upper-air winds against operational numerical weather prediction (NWP) models:
+Ambar tracks three physical upper-air and ground observing networks simultaneously and scores real 8–16 km upper-air winds against native 0.25° operational numerical weather prediction (NWP) models:
 
 1. **Solar Pico Balloons (10 to 15 km / 250 to 120 hPa):**
-   - Sub-20 gram superpressure foil envelopes (such as SBS-13 or 36-inch heavy mylar) filled to 5 to 8 grams of excess free lift so they float at constant altitude inside planetary jet streams for weeks, months, or over a year.
+   - Sub-20 gram superpressure foil envelopes (such as SBS-13 or 36-inch heavy mylar) floating at constant density altitude inside planetary jet streams for weeks, months, or over a year.
    - Battery-free solar payloads (QRP Labs U4B 1.8g, Traquito Jetpack ~2–4g, ZachTek WSPR-TX Pico 5.4g) sleep during solar night, wake at sunrise, and transmit 10 to 25 mW HF WSPR or VHF APRS packets decoded up to 19,000+ km away via ionospheric skywave bounce.
+   - Shared amateur callsigns (multiple balloons flying simultaneously on one callsign) are split into distinct physical tracks using WSPR band/channel, time-slot clustering, and kinematic speed bounds (`<= 250 kt`).
 2. **Synoptic Weather Radiosondes (0 to 35 km):**
-   - Twice-daily meteorological balloons (00Z and 12Z UTC) carrying Vaisala RS41 (~109 g), Meteomodem M20 (~36 g), iMet-4, Meisei, and Changwang sondes ascending to 30–35 km burst altitude while transmitting live temperature, relative humidity, pressure, and GPS wind on 400–406 MHz.
+   - Twice-daily meteorological balloons (00Z and 12Z UTC) carrying Vaisala RS41 (~109 g), Meteomodem M20 (~36 g), iMet-4, Meisei, and Changwang sondes ascending to 30–35 km burst altitude on 400–406 MHz.
+   - Airborne soundings are separated cleanly from finished/landed flights and sorted by live altitude.
 3. **Ground Volunteer SDR Listening Mesh (0 m):**
    - Roughly 1,900 wideband HF receivers (Web-888, KiwiSDR, UberSDR, wsprdaemon, WSJT-X) and automated 403 MHz sonde receivers (RTL-SDR + radiosonde_auto_rx, TTGO LoRa32 + rdzTTGOsonde).
 
-## 2. Forecast Wind Verification Methodology & Caveats
+## 2. Native 0.25° GRIB2 Verification Methodology & Scientific Controls
 
-- **Log-Pressure Interpolation:** Each craft's geometric altitude is converted to barometric pressure using the International Standard Atmosphere (ISA), then log-pressure interpolated across five pressure levels (300, 250, 200, 150, 100 hPa) on both **ECMWF IFS 0.25°** and **NOAA GFS Seamless**.
-- **2D Vector Error:** Reported error (`err_ecmwf_vec_kt`, `err_gfs_vec_kt`) is the full Euclidean 2D wind vector difference |V_obs - V_model| in knots, capturing both wind speed and directional shear discrepancy.
-- **48-Hour Float Advection:** Forward float paths are integrated hourly with 2nd-order Runge-Kutta (RK2) advection across a cached 6-hourly global ECMWF wind cube with clean antimeridian splitting.
-- **Drift & Telemetry Hygiene:**
-  - Six-character WSPR Maidenhead grids quantize position to ~4x8 km cells; observed drift velocity enforces a minimum 40-minute / 20 km baseline to prevent grid-step sawtooth noise.
-  - Coarse 4-character WSPR-only tracks (`alt_source = "estimated_float"`) are stored raw in the archive but strictly excluded from headline MAE benchmarks and corridor error rollups.
-  - Radiosondes are only scored against forecast models at verified 8,000 to 15,500 m fixes (`wind_alt_m`, non-burst) so stratospheric 30+ km readings never compare against the 150 hPa cube ceiling.
-  - SondeHub represents volunteer open-radio reception rather than private government WMO GTS links, and pico balloon temperature sensors report sunlit board temperature rather than shielded ambient air temperature.
+- **Native 0.25° Operational NWP Grids:** `ambar-core::native_grib` downloads and decodes 6-hourly **ECMWF IFS 0.25° Open Data** (`oper`, CC BY 4.0, `data.ecmwf.int/forecasts`) and **NOAA GFS 0.25°** (Public Domain) GRIB2 byte-ranges directly in pure Rust across `u`, `v`, `t`, and geopotential height `gh`/`HGT` at five pressure levels (`300`, `250`, `200`, `150`, `100 hPa`), persisted in compact atomic `AMBGRID2` binary grids for sub-millisecond bilinear lookup.
+- **Geopotential Vertical Interpolation:** GPS/geometric altitude is matched directly against local model geopotential height (`gh`/`HGT`) at the craft's exact coordinates before interpolating `(u, v)` in log-pressure (`ln P`) space, avoiding 500–1,200 m tropical/subtropical ISA height biases.
+- **Exact Radiosonde Wind-Fix Matching:** Radiosondes are evaluated and archived at their verified `8.0–15.5 km` wind-fix coordinates `(wind_lat, wind_lon, wind_alt_m, wind_pressure_hpa, wind_ts)` using ±45 s ascent vector smoothing — never at landing coordinates. Live Vaisala RS41 validation (`7.1 ± 0.6 kt` ECMWF MAE, `4.55 m/s` RMSVE) serves as a continuous pipeline sanity check against WMO operational upper-air verification benchmarks.
+- **90–180 Minute OLS Float Drift & Path-Averaged Model Matching:** Because 6-character WSPR Maidenhead grids quantize positions to ~4.6 × 9.3 km cells, balloon drift velocities are estimated via local tangent-plane ordinary least-squares (OLS) regression over 90–180 minute windows with per-fix uncertainty (`obs_uncertainty_kt`), and compared against Simpson path-averaged native `0.25°` model winds along the same trajectory segment.
+- **Independent Statistical Reporting:**
+  - Headline and corridor averages aggregate by independent craft (never treating auto-correlated 5-minute fixes from one balloon as independent samples) and report craft count (`n_crafts`), 95% confidence intervals, and explicit outlier exclusions (`> 85 kt`).
+  - A model (`ecmwf` or `gfs`) is only called `better_model` when the gap exceeds the combined uncertainty (`inconclusive` otherwise).
+  - The 12° global `jet_250.json` grid is used solely for WebGL globe ribbon animation and is explicitly labelled `"12° visual grid"`. All quantitative verification, `/api/v1/jet`, and `/api/v1/sky-above` queries use native `0.25°` grids and declare their exact `grid_spacing_deg` and `source`.
+- **Honest Caveats:**
+  - SondeHub captures volunteer open-radio reception rather than closed government WMO GTS feeds.
+  - Solar pico tracker temperature sensors reflect sunlit PCB temperature rather than aspirated ambient air.
+  - All vertical shear and Richardson-number clear-air turbulence (CAT) proxies are strictly for research and education — **NOT FOR AVIATION NAVIGATION OR FLIGHT DISPATCH**.
 
-## 3. Live JSON Schemas
+## 3. Unified Client-Neutral Interfaces (REST API v1 & MCP)
 
-- `GET /data/fleet.json`: `{ schema_version, generated_utc, stats: { active_balloons, global_sondes_24h, global_wspr_rx_24h, wspr_spots_24h, missions, scoreboard }, balloons: [...], sondes: [...] }`
-- `GET /data/timeseries.json`: `{ schema_version, generated_utc, archive: { db_bytes, total_obs, float_obs, sonde_obs, verified_err_obs, unique_crafts, benchmark_ticks, jet_snapshots, first_obs_iso, latest_obs_iso }, hourly_7d: [...], ticks_24h: [...], corridors_7d: [...] }`
-- `GET /data/rx_stations.json`: Array of `{ id, callsign, loc, lat, lon, spots_24h, uniq_tx_24h, max_dist_km, bands, receiver_sw, last_seen_iso, zone, sparse_corridor }`
-- `GET /data/jet_250.json`: 12° global 250 hPa ECMWF U/V wind grid (`lat0, lon0, dlat, dlon, ny, nx, speed_kt_max, u, v`)
-- `GET /data/status.json`: Freshness heartbeat, ingest latency (`ingest_ms`), memory (`rss_kb`), scoreboard, and archive totals.
+Both `https://ambarmesh.com/api/v1/*` and `https://ambarmesh.com/mcp` run inside the same compiled Rust binary (`ambar-mcp`) against an identical zero-copy `Arc<SnapshotCache>` and read-only SQLite WAL archive:
 
-## 4. Frequently Asked Questions
+### REST API v1 (`https://ambarmesh.com/api/v1/openapi.json`)
+- `GET /api/v1/openapi.json` — Complete OpenAPI 3.1.0 machine specification.
+- `GET /api/v1/status` — Live observatory health, independent craft scoreboard, RS41 benchmark, archive span, and native grid readiness.
+- `GET /api/v1/sky-above?lat={lat}&lon={lon}&radius_km=600` — "What is above me right now?": native `0.25°` 5-level (`300–100 hPa` / FL300–FL530) ECMWF & GFS wind/temp/geopotential profile, vertical shear (`kt/1,000 ft`), gradient Richardson number (`Ri`) CAT risk proxy (with NOT FOR NAVIGATION disclaimer), nearby floats/sondes, nearest HF RX listener, and India/OpenNISAR storm cross-links when applicable.
+- `GET /api/v1/disagreement?limit=12&include_grid=false` — Global `cos(lat)`-weighted 250 hPa `|ECMWF - GFS|` stats, top spatially separated weather-system hotspots (`>= 900 km` NMS), and live physical balloon/RS41 tie-breakers.
+- `GET /api/v1/blindspots?region=all|india|global` — India & Monsoon 7-sector + 14 global region open reception coverage gaps, nearest-RX distances, severity grades, and volunteer receiver recruitment notes.
+- `GET /api/v1/scorecard` — Citable verification scorecard with methodology summary, craft counts, CIs, RS41 validation, and CC BY 4.0 attribution.
+- `GET /api/v1/balloons` — Filter solar pico balloons by `window` (`live_1h` default, `recent_6h`, `last_24h`), `callsign`, `mission` (`circumnavigator`, `stratospheric_float`, `model_divergence`, `data_sparse`), `zone`, `hardware`, `min_alt_m`, `min_err_kt`.
+- `GET /api/v1/balloons/{id}` — Full detail, 48h RK2 forecast endpoint, top HF RX links, and clean SQLite history.
+- `GET /api/v1/sondes` — Filter weather radiosondes (`airborne_only=true` default), sorted by current altitude.
+- `GET /api/v1/jet?lat={lat}&lon={lon}&model=ecmwf|gfs` — Native `0.25°` 250 hPa jet-stream wind vector.
+- `GET /api/v1/verification?hours=168` — Archived hourly MAE/bias curves and regional corridor rankings.
+- `GET /api/v1/listeners` — Volunteer wideband HF SDR receivers by callsign, zone, band, or max skywave distance.
 
-- **Can anyone start listening without a radio licence?** Yes. Receiving 403 MHz weather balloons or HF WSPR signals requires no licence in most countries; a ~$35 RTL-SDR dongle + Raspberry Pi running `radiosonde_auto_rx` can decode local balloons up to ~350 km away.
-- **What licence is needed to launch a solar pico balloon?** Transmitting on amateur HF WSPR or 2m APRS bands requires an amateur radio licence (e.g., US Technician/General, UK Foundation, Indian ASOC), plus compliance with national unmanned free-balloon rules such as FAA Part 101 (under 4 lb / 1.8 kg exemption in the US).
-## Model Context Protocol (MCP) Integration
-Ambar Mesh serves a live, keyless, strictly read-only Streamable HTTP MCP server (`com.ambarmesh/upper-air`) at `https://ambarmesh.com/mcp` with discovery metadata at `https://ambarmesh.com/mcp/server-card` and `https://ambarmesh.com/.well-known/mcp.json`.
-Available read-only tools:
-1. `get_observatory_status` — Live active fleet counts, ECMWF IFS vs. NOAA GFS MAE/RMSE scoreboard, 250 hPa peak jet speed, SQLite archive coverage, and data freshness.
-2. `search_balloons` — Filter active solar pico balloons by callsign, hardware, mission (`circumnavigators`, `model_divergence`, `data_sparse`), zone, altitude, or forecast error.
-3. `get_balloon_detail` — Full live telemetry, pressure, wind errors, 48h RK2 advection endpoint, top HF listeners, and recent archived SQLite history for a callsign.
-4. `search_radiosondes` — Query active 24h weather balloons (Vaisala RS41, Meteomodem M20, iMet-4, Meisei, Changwang) climbing to 35 km.
-5. `get_wind_verification_history` — Query embedded SQLite WAL archive for hourly ECMWF vs. GFS MAE/bias curves (1–168h) and 7-day regional corridor rankings.
-6. `get_hf_listeners` — Query ~1,900 volunteer wideband HF SDR receivers by callsign, zone, HF band (`40m`–`10m`), or skywave range.
-7. `get_jet_stream_point` — Bilinearly interpolate the live global 250 hPa (~10.4 km) ECMWF IFS jet-stream wind vector at any `(lat, lon)`.
-Contact: hello@maplore.in
+### Streamable HTTP MCP Server (`https://ambarmesh.com/mcp`)
+Keyless, strictly read-only JSON-RPC 2.0 MCP server (`com.ambarmesh/upper-air`) exposing **10 tools**:
+1. `get_observatory_status`
+2. `get_sky_above`
+3. `get_model_disagreement`
+4. `get_reception_blindspots`
+5. `search_balloons`
+6. `get_balloon_detail`
+7. `search_radiosondes`
+8. `get_wind_verification_history`
+9. `get_hf_listeners`
+10. `get_jet_stream_point`

@@ -30,6 +30,19 @@ Active global solar pico balloons and 24-hour operational weather radiosondes.
 JSON array of active wideband HF SDR listeners receiving WSPR signals worldwide:
 `id`, `callsign`, `loc`, `lat`, `lon`, `spots_24h`, `uniq_tx_24h`, `max_dist_km`, `bands`, `receiver_sw`, `last_seen_iso`, `zone`, `sparse_corridor`.
 
+### `GET /data/disagreement.json`
+Global 250 hPa `|ECMWF - GFS|` divergence snapshot generated from native `0.25°` GRIB2 grids:
+- `global_stats`: `cos(lat)`-weighted `mean_diff_kt`, `p95_diff_kt`, `max_diff_kt`, `pct_area_gt_15kt`, `pct_area_gt_25kt`.
+- `hotspots[]`: top 12 distinct weather-system disagreement centers (`>= 900 km` NMS).
+- `tie_breakers[]`: live physical balloons & RS41 radiosondes inside high-disagreement zones showing `winner` (`ecmwf`, `gfs`, or `unresolved`).
+- `grid_12deg`: explicitly labelled 12° visual animation grid.
+
+### `GET /data/blindspots.json`
+India & Monsoon 7-sector (`india_subregions[]`) and 14 global region (`global_regions[]`) open-reception coverage analysis with `rx_count`, `sondes_24h`, `nearest_rx_km`, `severity` (`critical`, `severe`, `moderate`, `well_covered`), and volunteer deployment guidance.
+
+### Versioned REST API (`GET /api/v1/openapi.json`)
+All live snapshots, native `0.25°` vertical column / CAT shear diagnostics (`/api/v1/sky-above`), model disagreement (`/api/v1/disagreement`), blind-spots (`/api/v1/blindspots`), and citable scorecards (`/api/v1/scorecard`) are also served over a unified OpenAPI 3.1 REST API sharing the exact same Rust core as `/mcp`.
+
 ### `GET /data/jet_250.json`
 Global `250 hPa` (`~10.4 km`) ECMWF IFS wind cube powering the live jet-stream ribbons and RK2 advection:
 `generated_utc`, `valid_utc`, `model`, `level_hpa`, `lat0`, `lon0`, `dlat`, `dlon`, `ny`, `nx`, `speed_kt_max`, `u[]`, `v[]`.

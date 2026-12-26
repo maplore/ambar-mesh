@@ -18,7 +18,8 @@
 <p>
   <a href="https://ambarmesh.com/"><strong>Live Globe</strong></a> &nbsp;·&nbsp;
   <a href="https://ambarmesh.com/guide/"><strong>Citizen Field Guide</strong></a> &nbsp;·&nbsp;
-  <a href="https://ambarmesh.com/mcp/"><strong>MCP Docs</strong></a> &nbsp;·&nbsp;
+  <a href="https://ambarmesh.com/mcp/"><strong>MCP & API Docs</strong></a> &nbsp;·&nbsp;
+  <a href="https://ambarmesh.com/api/v1/openapi.json"><strong>OpenAPI 3.1</strong></a> &nbsp;·&nbsp;
   <a href="docs/ARCHITECTURE.md"><strong>Architecture</strong></a> &nbsp;·&nbsp;
   <a href="METHODOLOGY.md"><strong>Methodology</strong></a> &nbsp;·&nbsp;
   <a href="docs/DATA_SCHEMA.md"><strong>Data Schema</strong></a> &nbsp;·&nbsp;
@@ -41,7 +42,7 @@ Between `10` and `35 km` above Earth, planetary jet streams steer storms, aviati
 
 At the same time, hundreds of amateur radio operators and citizen scientists fly **sub-20 gram solar superpressure pico balloons** broadcasting `10–25 mW` WSPR and APRS packets across oceans to ~`1,900` volunteer wideband HF SDR receivers, while hundreds of operational weather radiosondes (`Vaisala RS41`, `Meteomodem M20`, `iMet-4`, `Meisei`, `Changwang`) report live vertical soundings through SondeHub.
 
-**Ambar Mesh** fuses these open networks every five minutes, compares observed stratospheric drift and sounding winds directly against operational **ECMWF IFS 0.25°** and **NOAA GFS** upper-air forecasts, logs every verified measurement into an embedded **SQLite WAL** time-series archive, and exposes the result through a live 3D observatory and a keyless MCP server.
+**Ambar Mesh** fuses these open networks every five minutes, compares observed stratospheric drift and sounding winds directly against operational **ECMWF IFS 0.25°** and **NOAA GFS** upper-air forecasts, logs every verified measurement into an embedded **SQLite WAL** time-series archive, and exposes the result through a live 3D observatory a keyless **Streamable HTTP MCP server (10 read-only tools)**, and a unified **OpenAPI 3.1 REST API (`/api/v1/*`)** sharing one Rust core.
 
 ---
 
@@ -103,8 +104,8 @@ Ambar Mesh ships a pure-Rust Streamable HTTP MCP server ([`crates/ambar-mcp/`](c
 Download the latest verified release tarball and `SHA256SUMS.txt` from [GitHub Releases](https://github.com/maplore/ambar-mesh/releases/latest):
 
 ```bash
-tar -xzf ambar-mesh-v0.2.0-linux-x86_64.tar.gz
-cd ambar-mesh-v0.2.0-linux-x86_64
+tar -xzf ambar-mesh-v0.4.0-linux-x86_64.tar.gz
+cd ambar-mesh-v0.4.0-linux-x86_64
 ./ambar-ingest run --out-dir ./data --cache-dir ./cache --archive-dir ./archive
 ./ambar-mcp --bind 127.0.0.1:8964 --data-dir ./data --archive-dir ./archive
 ```
@@ -144,7 +145,7 @@ docker run -d -p 8964:8964 -v ambar_data:/var/lib/ambar ambar-mesh
 ```text
 ambar-mesh/
 ├── crates/
-│   ├── ambar-core/                  # Maidenhead math, ISA log-pressure, RK2 drift, SQLite WAL, wind engine
+│   ├── ambar-core/                  # Native 0.25° GRIB2 ECMWF/GFS engine, OLS drift, CAT/disagreement/blindspot analysis, SQLite WAL
 │   ├── ambar-ingest/                # Single-binary 5-minute telemetry ingestor & archive writer
 │   └── ambar-mcp/                   # Keyless Streamable HTTP MCP server (7 read-only tools + prompts)
 ├── web-app/                         # Svelte 5 + TypeScript + Vite 6 + MapLibre GL 5 + @totemui/svelte UI
