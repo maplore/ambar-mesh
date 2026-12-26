@@ -1239,7 +1239,7 @@ fn call_tool(state: &AppState, name: &str, args_val: &Value) -> Result<Value, (i
                 })
                 .collect();
 
-            matched.sort_by(|a, b| b.max_dist_km.cmp(&a.max_dist_km));
+            matched.sort_by_key(|r| std::cmp::Reverse(r.max_dist_km));
 
             let total_matches = matched.len();
             let shown = total_matches.min(limit);
