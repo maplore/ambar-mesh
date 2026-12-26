@@ -9,6 +9,7 @@ use reqwest::Client;
 use serde::Serialize;
 use tracing::{error, info, warn};
 
+use ambar_core::analysis::{compute_disagreement_report, compute_reception_blindspots};
 use ambar_core::archive::{
     compare_models_significance, compute_sample_stats, FloatArchiveInput, TimeSeriesArchive,
     OUTLIER_CUTOFF_KT,
@@ -475,11 +476,14 @@ async fn run_ingest(
 
     let mut jet_valid_utc = None;
     let mut jet_grid_exported = None;
-    if let Some(nearest_ecmwf) = ecmwf_store.nearest_step_grid(now_ts) {
+    let latest_ecmwf_step = ecmwf_store.nearest_step_grid(now_ts);
+    if let Some(ref nearest_ecmwf) = latest_ecmwf_step {
         if ecmwf_cycle_utc.is_none() {
             ecmwf_cycle_utc = Some(nearest_ecmwf.header.cycle_utc.clone());
         }
         jet_valid_utc = Some(nearest_ecmwf.header.valid_utc.clone());
+        // Export full 5-level 0.25° ECMWF step for ambar-mcp get_sky_above + CAT shear
+        nearest_ecmwf.save_atomic(&out_dir.join("ecmwf_latest_native.bin"))?;
         // Export native 0.25° 250 hPa binary slice (4.15 MB) for ambar-mcp get_jet_stream_point!
         if let Some(native_jet) = nearest_ecmwf.export_native_jet_250() {
             native_jet.save_atomic(&out_dir.join("jet_250_native.bin"))?;
@@ -492,10 +496,12 @@ async fn run_ingest(
     } else {
         warnings.push("ecmwf_native_grid_missing".to_string());
     }
-    if gfs_cycle_utc.is_none() {
-        if let Some(nearest_gfs) = gfs_store.nearest_step_grid(now_ts) {
+    let latest_gfs_step = gfs_store.nearest_step_grid(now_ts);
+    if let Some(ref nearest_gfs) = latest_gfs_step {
+        if gfs_cycle_utc.is_none() {
             gfs_cycle_utc = Some(nearest_gfs.header.cycle_utc.clone());
         }
+        nearest_gfs.save_atomic(&out_dir.join("gfs_latest_native.bin"))?;
     }
 
     let sondehub_count_init = sh_balloons.len();
@@ -855,6 +861,31 @@ async fn run_ingest(
 
     write_json_atomic(&out_dir.join("fleet.json"), &fleet)?;
     write_json_atomic(&out_dir.join("rx_stations.json"), &rx_stations)?;
+
+    // Part 5 intelligence exports: global |ECMWF - GFS| disagreement + live tie-breakers, and reception blindspots
+    if let (Some(ref ec_step), Some(ref gf_step)) = (&latest_ecmwf_step, &latest_gfs_step) {
+        if let Some(dis) = compute_disagreement_report(
+            &generated_utc,
+            ec_step,
+            gf_step,
+            &fleet.balloons,
+            &fleet.sondes,
+        ) {
+            info!(
+                mean_diff_kt = dis.global_mean_kt,
+                p95_diff_kt = dis.global_p95_kt,
+                max_diff_kt = dis.global_max_kt,
+                tie_breakers = dis.tie_breaker_counts.total_events,
+                ecmwf_wins = dis.tie_breaker_counts.ecmwf_wins,
+                gfs_wins = dis.tie_breaker_counts.gfs_wins,
+                "exported global |ECMWF-GFS| disagreement & live tie-breakers"
+            );
+            write_json_atomic(&out_dir.join("disagreement.json"), &dis)?;
+        }
+    }
+    let blindspots =
+        compute_reception_blindspots(&generated_utc, &rx_stations, &fleet.sondes, &fleet.balloons);
+    write_json_atomic(&out_dir.join("blindspots.json"), &blindspots)?;
 
     let ingest_ms = started.elapsed().as_millis() as u64;
     let rss_kb = read_rss_kb();

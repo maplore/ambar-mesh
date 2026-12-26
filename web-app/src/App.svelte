@@ -47,6 +47,8 @@
   let rx = $state<RxStation[]>([]);
   let jet = $state<JetGrid | null>(null);
   let ts = $state<TimeseriesData | null>(null);
+  let disagreement = $state<ModelDisagreementData | null>(null);
+  let blindspots = $state<ReceptionBlindspotData | null>(null);
   let loadError = $state<string | null>(null);
 
   let activeTab = $state<ViewTab>("SECTOR");
@@ -509,7 +511,10 @@
               <span>DIY FEEDER / BALLOON GUIDE</span><span class="c-mint">↗</span>
             </a>
             <a class="act-btn" href="/mcp/" onclick={() => trackEvent("mcp_click", { loc: "panel" })}>
-              <span>CONNECT AI AGENT (MCP)</span><span class="c-blue">↗</span>
+              <span>AI AGENT MCP · REST API</span><span class="c-blue">↗</span>
+            </a>
+            <a class="act-btn" href="/api/v1/openapi.json" target="_blank" rel="noopener" onclick={() => trackEvent("openapi_click", { loc: "panel" })}>
+              <span>OPENAPI 3.1 / SCORECARD</span><span class="c-mint">↗</span>
             </a>
             <a class="act-btn" href="https://github.com/maplore/ambar-mesh" target="_blank" rel="noopener" onclick={() => trackEvent("github_click", { loc: "panel" })}>
               <span>OPEN SOURCE / STAR GITHUB</span><span class="muted">↗</span>
@@ -874,6 +879,60 @@
           {/each}
         </div>
       </div>
+
+      {#if disagreement}
+        <div class="corridor-wrap">
+          <div class="tbl-bar">
+            <span class="tab-badge">LIVE |ECMWF − GFS| 250 HPA DISAGREEMENT &amp; PHYSICAL TIE-BREAKERS</span>
+            <span class="muted">
+              MEAN {disagreement.global_mean_kt.toFixed(1)} KT · P95 {disagreement.global_p95_kt.toFixed(1)} KT · PEAK {disagreement.global_max_kt.toFixed(1)} KT ·
+              TIE-BREAKERS: ECMWF {disagreement.tie_breaker_counts.ecmwf_wins} / GFS {disagreement.tie_breaker_counts.gfs_wins} / TIE {disagreement.tie_breaker_counts.unresolved}
+            </span>
+          </div>
+          {#if disagreement.tie_breakers.length}
+            <div class="tb-grid">
+              {#each disagreement.tie_breakers.slice(0, 6) as tb (tb.craft_id + tb.timestamp_utc)}
+                <div class="tb-card">
+                  <div class="corr-head">
+                    <span class="corr-name">{tb.craft_id} · {tb.zone}</span>
+                    <span class={["tb-badge", tb.winner === "ecmwf" ? "win-e" : tb.winner === "gfs" ? "win-g" : "win-t"]}>
+                      {tb.winner === "ecmwf" ? "ECMWF VERIFIED" : tb.winner === "gfs" ? "GFS VERIFIED" : "WITHIN UNC"}
+                    </span>
+                  </div>
+                  <div class="tb-summary">{tb.summary}</div>
+                </div>
+              {/each}
+            </div>
+          {/if}
+        </div>
+      {/if}
+
+      {#if blindspots}
+        <div class="corridor-wrap">
+          <div class="tbl-bar">
+            <span class="tab-badge">INDIA &amp; MONSOON OPEN UPPER-AIR RECEPTION BLIND SPOTS</span>
+            <span class="muted">
+              {blindspots.india_monsoon_rx_total} HF RX · {blindspots.india_monsoon_sondes_24h} OPEN SONDES / 24H ·
+              <a class="c-mint" href="/guide/">HOST AN SDR RECEIVER ↗</a>
+            </span>
+          </div>
+          <div class="bs-grid">
+            {#each blindspots.india_monsoon_sectors as sec (sec.id)}
+              <div class={["bs-card", sec.severity]}>
+                <div class="corr-head">
+                  <span class="corr-name">{sec.name}</span>
+                  <span class="sparse-tag">{sec.severity.toUpperCase()}</span>
+                </div>
+                <div class="corr-sub">
+                  <span>{sec.rx_stations_24h} HF RX · {sec.sondes_heard_24h} SONDES · {sec.balloons_24h} FLOATS</span>
+                  <span>NEAREST RX {sec.nearest_rx_km != null ? `${Math.round(sec.nearest_rx_km)} KM` : "—"}</span>
+                </div>
+                <div class="tb-summary">{sec.recruitment_note}</div>
+              </div>
+            {/each}
+          </div>
+        </div>
+      {/if}
     </div>
   </section>
 </div>
@@ -1655,4 +1714,42 @@
     color: var(--muted, #9ca3af);
     flex: 1 1 320px;
   }
+
+  .tb-grid,
+  .bs-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(290px, 1fr));
+    gap: 10px;
+    margin-top: 8px;
+  }
+  .tb-card,
+  .bs-card {
+    padding: 10px 12px;
+    border: 1px solid var(--line);
+    background: rgba(10, 14, 24, 0.78);
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .bs-card.critical {
+    border-left: 3px solid #f43f5e;
+  }
+  .bs-card.severe {
+    border-left: 3px solid #f59e0b;
+  }
+  .tb-summary {
+    font-size: 11px;
+    line-height: 1.45;
+    color: var(--muted, #9ca3af);
+  }
+  .tb-badge {
+    font-size: 10px;
+    font-weight: 700;
+    padding: 2px 6px;
+    letter-spacing: 0.06em;
+    border: 1px solid var(--line);
+  }
+  .tb-badge.win-e { color: #60a5fa; border-color: rgba(96,165,250,0.45); }
+  .tb-badge.win-g { color: #34d399; border-color: rgba(52,211,153,0.45); }
+  .tb-badge.win-t { color: #9ca3af; }
 </style>

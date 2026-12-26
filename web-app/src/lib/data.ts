@@ -176,16 +176,28 @@ export async function fetchAllData(): Promise<{
   rx: RxStation[];
   jet: JetGrid;
   ts: TimeseriesData;
+  disagreement: ModelDisagreementData | null;
+  blindspots: ReceptionBlindspotData | null;
 }> {
   const bust = `?t=${Math.floor(Date.now() / 60000)}`;
-  const [fleet, rxRaw, jet, ts] = await Promise.all([
+  const optJson = async <T>(url: string): Promise<T | null> => {
+    try {
+      const r = await fetch(url);
+      return r.ok ? ((await r.json()) as T) : null;
+    } catch {
+      return null;
+    }
+  };
+  const [fleet, rxRaw, jet, ts, disagreement, blindspots] = await Promise.all([
     fetch(`./data/fleet.json${bust}`).then((r) => r.json()),
     fetch(`./data/rx_stations.json${bust}`).then((r) => r.json()),
     fetch(`./data/jet_250.json${bust}`).then((r) => r.json()),
     fetch(`./data/timeseries.json${bust}`).then((r) => r.json()),
+    optJson<ModelDisagreementData>(`./data/disagreement.json${bust}`),
+    optJson<ReceptionBlindspotData>(`./data/blindspots.json${bust}`),
   ]);
   const rx: RxStation[] = Array.isArray(rxRaw) ? rxRaw : rxRaw.stations ?? [];
-  return { fleet, rx, jet, ts };
+  return { fleet, rx, jet, ts, disagreement, blindspots };
 }
 
 const trackCache = new Map<string, TrackFile>();

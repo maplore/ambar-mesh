@@ -1,4 +1,5 @@
 pub mod advect;
+pub mod analysis;
 pub mod archive;
 pub mod geo;
 pub mod model;

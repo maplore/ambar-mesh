@@ -311,3 +311,82 @@ export const HF_BANDS: HfBand[] = [
   { mhz: 28, label: "10M", dial: "28.1246 MHz", note: "DAYLIGHT SPORADIC-E / F2" },
   { mhz: 3, label: "80M", dial: "3.5686 MHz", note: "NIGHTTIME CONTINENTAL" },
 ];
+
+export interface DisagreementHotspot {
+  lat: number;
+  lon: number;
+  zone: string;
+  sparse: boolean;
+  ecmwf_kt: number;
+  ecmwf_from_deg: number;
+  gfs_kt: number;
+  gfs_from_deg: number;
+  diff_vec_kt: number;
+}
+
+export interface TieBreakerEvent {
+  craft_id: string;
+  kind: string;
+  zone: string;
+  sparse: boolean;
+  lat: number;
+  lon: number;
+  alt_km: number;
+  obs_kt: number;
+  obs_uncertainty_kt: number;
+  ecmwf_kt: number;
+  gfs_kt: number;
+  model_diff_kt: number;
+  err_ecmwf_kt: number;
+  err_gfs_kt: number;
+  margin_kt: number;
+  winner: string;
+  summary: string;
+  timestamp_utc: string;
+}
+
+export interface ModelDisagreementData {
+  generated_utc: string;
+  level_hpa: number;
+  ecmwf_cycle_utc: string;
+  gfs_cycle_utc: string;
+  global_mean_kt: number;
+  global_p95_kt: number;
+  global_max_kt: number;
+  pct_area_gt15kt: number;
+  pct_area_gt25kt: number;
+  hotspots: DisagreementHotspot[];
+  tie_breakers: TieBreakerEvent[];
+  tie_breaker_counts: {
+    total_events: number;
+    ecmwf_wins: number;
+    gfs_wins: number;
+    unresolved: number;
+  };
+}
+
+export interface BlindspotSector {
+  id: string;
+  name: string;
+  group: string;
+  center_lat: number;
+  center_lon: number;
+  rx_stations_24h: number;
+  sondes_heard_24h: number;
+  balloons_24h: number;
+  nearest_rx_km?: number | null;
+  nearest_rx_callsign?: string | null;
+  severity: string;
+  recruitment_note: string;
+}
+
+export interface ReceptionBlindspotData {
+  generated_utc: string;
+  india_monsoon_rx_total: number;
+  india_monsoon_sondes_24h: number;
+  global_rx_total: number;
+  global_sondes_24h: number;
+  india_monsoon_sectors: BlindspotSector[];
+  global_regions: BlindspotSector[];
+  guide_url: string;
+}
