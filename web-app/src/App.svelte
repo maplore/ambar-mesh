@@ -99,6 +99,23 @@
     audio.setRfMode(tab === "RF", rfBandMhz);
   }
 
+
+  function onKeydown(e: KeyboardEvent) {
+    if (e.metaKey || e.ctrlKey || e.altKey) return;
+    const target = e.target as HTMLElement | null;
+    if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.tagName === "SELECT" || target.isContentEditable)) return;
+    if (e.key === "1") switchTab("SECTOR");
+    else if (e.key === "2") switchTab("RF");
+    else if (e.key === "3") switchTab("ARCHIVE");
+    else if (e.key === "m" || e.key === "M") toggleAudio();
+    else if (e.key === "Escape") {
+      selectedBalloon = null;
+      selectedSonde = null;
+      selectedTrack = null;
+      target?.blur?.();
+    }
+  }
+
   let pollTimer = 0;
   let clockTimer = 0;
   let trackReqSeq = 0;
@@ -165,6 +182,7 @@
   }
 
   onMount(() => {
+    window.addEventListener("keydown", onKeydown);
     initAnalytics();
     refresh();
     resolveVisitorIpSector(localSector).then((resolved) => {
@@ -180,6 +198,7 @@
   });
 
   onDestroy(() => {
+    window.removeEventListener("keydown", onKeydown);
     clearInterval(pollTimer);
     clearInterval(clockTimer);
     clearInterval(vuTimer);
@@ -356,13 +375,13 @@
   </div>
 
   <nav class="mast-nav" aria-label="Instrumentation views">
-    <button type="button" class={["nav-tab", activeTab === "SECTOR" && "active"]} onclick={() => switchTab("SECTOR")}>
+    <button type="button" class={["nav-tab", activeTab === "SECTOR" && "active"]} aria-label="Sector view (shortcut 1)" aria-pressed={activeTab === "SECTOR"} onclick={() => switchTab("SECTOR")}>
       SECTOR
     </button>
-    <button type="button" class={["nav-tab", activeTab === "RF" && "active"]} onclick={() => switchTab("RF")}>
+    <button type="button" class={["nav-tab", activeTab === "RF" && "active"]} aria-label="RF intercept view (shortcut 2)" aria-pressed={activeTab === "RF"} onclick={() => switchTab("RF")}>
       RF INTERCEPT
     </button>
-    <button type="button" class={["nav-tab", activeTab === "ARCHIVE" && "active"]} onclick={() => switchTab("ARCHIVE")}>
+    <button type="button" class={["nav-tab", activeTab === "ARCHIVE" && "active"]} aria-label="Archive view (shortcut 3)" aria-pressed={activeTab === "ARCHIVE"} onclick={() => switchTab("ARCHIVE")}>
       ARCHIVE
     </button>
   </nav>
@@ -374,7 +393,7 @@
         <button
           type="button"
           class={["om-btn", omMode === mode && "active"]}
-          onclick={() => (omMode = mode as OmMode)}
+          aria-label={`Density mode ${mode}`} aria-pressed={omMode === mode} onclick={() => (omMode = mode as OmMode)}
         >
           {mode}
         </button>
@@ -384,12 +403,13 @@
       type="button"
       class={["snd-btn", audioOn && "on"]}
       aria-pressed={audioOn}
+      aria-label="Toggle stratospheric sonification (shortcut M)"
       title="Toggle stratospheric Web Audio sonification"
       onclick={toggleAudio}
     >
       {audioOn ? "SND:ON" : "SND:OFF"}
     </button>
-    <button type="button" class={["fps-btn", stillMode && "still"]} onclick={() => { stillMode = !stillMode; audio.clickTick(520); }}>
+    <button type="button" class={["fps-btn", stillMode && "still"]} aria-label="Toggle still mode" aria-pressed={stillMode} onclick={() => { stillMode = !stillMode; audio.clickTick(520); }}>
       {stillMode ? "STILL" : "15 FPS"}
     </button>
     <a class="live-link" href="/guide/" onclick={() => trackEvent("guide_click", { loc: "masthead" })}>GUIDE</a>
@@ -688,16 +708,16 @@
         <div class="roster-box">
           <div class="roster-head">
             <div class="roster-tabs" role="group" aria-label="Roster filter">
-              <button type="button" class={["r-tab", rosterFilter === "FLOATS" && "active"]} onclick={() => (rosterFilter = "FLOATS")}>
+              <button type="button" class={["r-tab", rosterFilter === "FLOATS" && "active"]} aria-label="Filter roster: floats" aria-pressed={rosterFilter === "FLOATS"} onclick={() => (rosterFilter = "FLOATS")}>
                 FLT {balloons.length}
               </button>
-              <button type="button" class={["r-tab", rosterFilter === "ERR" && "active"]} onclick={() => (rosterFilter = "ERR")}>
+              <button type="button" class={["r-tab", rosterFilter === "ERR" && "active"]} aria-label="Filter roster: errors" aria-pressed={rosterFilter === "ERR"} onclick={() => (rosterFilter = "ERR")}>
                 ERR
               </button>
-              <button type="button" class={["r-tab", rosterFilter === "NEAR" && "active"]} onclick={() => (rosterFilter = "NEAR")}>
+              <button type="button" class={["r-tab", rosterFilter === "NEAR" && "active"]} aria-label="Filter roster: near" aria-pressed={rosterFilter === "NEAR"} onclick={() => (rosterFilter = "NEAR")}>
                 NEAR
               </button>
-              <button type="button" class={["r-tab", rosterFilter === "SONDES" && "active"]} onclick={() => (rosterFilter = "SONDES")}>
+              <button type="button" class={["r-tab", rosterFilter === "SONDES" && "active"]} aria-label="Filter roster: sondes" aria-pressed={rosterFilter === "SONDES"} onclick={() => (rosterFilter = "SONDES")}>
                 SND {sondes.length}
               </button>
             </div>
